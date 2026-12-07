@@ -1,0 +1,54 @@
+/* Shared tokens for the login screen concepts (HTML prototypes, not shipped).
+   Sizes are logical game units: the game scales its UI so that the screen is 1080 units high
+   (default "relative to 1920x1080"), so these pages are rendered at 1440x1080 (4:3),
+   1920x1080 (16:9) and 2580x1080 (21:9). Fonts and pictures are the real ones from the repo. */
+@font-face { font-family: "HaxrCorp"; src: url(../../../../distribution/site/static/fonts/haxrcorp.woff2) format("woff2"); }
+@font-face { font-family: "Alegreya"; src: url(../../../../distribution/site/static/fonts/alegreya.woff2) format("woff2"); font-weight: 400 800; }
+
+:root {
+  --sun: #f2c47e;        /* primary action, focus, links */
+  --sun-press: #d9a95e;
+  --earth: #2a1f15;      /* panels */
+  --earth-2: #3a2b1e;    /* raised surfaces, hover */
+  --soil: #1d150e;       /* fields */
+  --bedrock: #0f1214;    /* hard shadows, scrims */
+  --bone: #f3e6ce;       /* text */
+  --bone-dim: #c8b89c;   /* secondary text */
+  --lichen: #9cc59a;     /* online */
+  --ember: #ec8455;      /* error, offline */
+  --line: #5a4632;       /* field borders */
+  --rule: rgba(243, 230, 206, .16);
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { width: 100%; height: 100%; overflow: hidden; }
+body { background: var(--bedrock); color: var(--bone); font: 400 24px/1.35 "Alegreya", serif; }
+.world { position: absolute; inset: 0; background-size: cover; background-repeat: no-repeat; }
+.pixel { font-family: "HaxrCorp", monospace; font-weight: 400; line-height: 1; }
+
+/* voxel button: stepped 4-unit corners and a hard 4-unit shadow, like the site */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 12px;
+  height: 64px; padding: 0 32px; border: 0; cursor: pointer;
+  font: 400 32px/1 "HaxrCorp", monospace; color: var(--earth); background: var(--sun);
+  clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px,
+    100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%,
+    4px calc(100% - 4px), 0 calc(100% - 4px));
+}
+.btn-wrap { filter: drop-shadow(0 4px 0 var(--bedrock)); display: inline-block; }
+.btn.secondary { background: var(--earth-2); color: var(--bone); }
+.link { font: 400 32px/1 "HaxrCorp", monospace; color: var(--bone-dim); text-decoration: none; }
+.link:hover { color: var(--sun); }
+
+.label { display: block; font: 400 32px/1 "HaxrCorp", monospace; color: var(--bone-dim); margin-bottom: 8px; }
+.field {
+  width: 100%; height: 56px; padding: 0 16px; background: var(--soil); color: var(--bone);
+  border: 2px solid var(--line); font: 400 26px/1 "Alegreya", serif; outline: none;
+}
+.field.focus { border-color: var(--sun); box-shadow: 0 0 0 2px var(--sun); }
+.hint { font-size: 20px; color: var(--bone-dim); margin-top: 6px; }
+.check { display: flex; align-items: center; gap: 12px; font-size: 22px; color: var(--bone-dim); }
+.check i { width: 24px; height: 24px; border: 2px solid var(--line); background: var(--soil); display: inline-block; }
+
+.status { display: inline-flex; align-items: center; gap: 10px; font-size: 22px; color: var(--bone-dim); }
+.status b { width: 12px; height: 12px; background: var(--lichen); display: inline-block; }
+.status.on { color: var(--lichen); }

@@ -245,8 +245,24 @@ stop server; mv /opt/veloren/userdata /opt/veloren/userdata.old; tar -xzf <бэ�
 Отдельный экземпляр на том же хосте: `/opt/veloren-test`, порт **14104/TCP**, свой мир (512×512
 чанков вместо 1024×1024, карта кешируется между перезапусками), своя база персонажей и конфиги
 (при установке скопированы настройки, админы и баны основного сервера — не мир и не персонажи).
-Вход — через тот же сервер авторизации (те же имена и общий пароль). Ресурсы: до 2 CPU и 3 ГБ RAM
-(в простое ~0,5 ГБ); `veloren-test stop` освобождает их. Основной мир он не затрагивает никак.
+Ресурсы: до 2 CPU и 3 ГБ RAM (в простое ~0,5 ГБ); `veloren-test stop` освобождает их. Основной мир
+он не затрагивает никак.
+
+**Свой сервер входа.** У тестового мира отдельный сервер авторизации:
+- контейнер `veloren-test-auth`, тот же образ `veloren-auth:local`, свои данные в
+  `/opt/veloren-test/auth/data`;
+- адрес `https://veloren.wise-dream.site:14110`, сертификат сайта копирует
+  `auth-cert-hook.sh`, это renew_hook certbot для `veloren.wise-dream.site`;
+- свой общий пароль для тестеров: основной пароль им не нужен и не выдаётся;
+- в `userdata/server/server_config/settings.ron` тестового сервера стоит
+  `auth_server_address: Some("https://veloren.wise-dream.site:14110")`;
+- клиент 0.2.0+ доверяет этому адресу без вопроса. Клиент 0.1.0 спросит, доверять ли ему.
+
+```bash
+veloren-test auth set-password       # задать или сменить общий пароль тестеров (с клавиатуры или stdin)
+veloren-test auth list               # когда задан пароль, зарезервированные имена, известные игроки
+veloren-test auth logs | start | stop
+```
 
 ```bash
 veloren-test status                  # что запущено, проверка по протоколу, адрес
@@ -257,8 +273,22 @@ veloren-test logs | stop | start
 veloren-test reset                   # стереть тестовый мир и персонажей (бэкап делается)
 ```
 
-В игре: «Мультиплеер» → адрес `95.216.13.167:14104`. Клиент должен быть собран из того же коммита
-(тестовая сборка из CI или `build-client.sh`), иначе игра предупредит о несовпадении версий.
+В игре (0.2.0+): «Сменить» → «Тестовый мир». Сборки-кандидаты и dev-сборки выбирают его сами.
+В 0.1.0 — адрес `95.216.13.167:14104`. Клиент должен быть собран из того же коммита (тестовая
+сборка из CI или `build-client.sh`), иначе экран входа предупредит о несовпадении версий.
+Состояние тестового мира для экрана входа — `https://veloren.wise-dream.site/status-test.json`
+(`vdist status`, раз в минуту).
+
+## Превью для приёмки
+
+Тестовые сборки и галереи скриншотов до релиза публикуются в `/opt/veloren/dist/public/preview/<имя>/`.
+Это `https://veloren.wise-dream.site/preview/<имя>/`:
+- ссылки на них нет на сайте;
+- `robots.txt` их запрещает, заголовок `X-Robots-Tag: noindex`;
+- кеша нет;
+- `vdist` их не трогает.
+
+Удалить превью — удалить каталог.
 
 ## Разработка: быстрый цикл без релизов
 
@@ -334,18 +364,26 @@ vdist withdraw 0.2.0 --reason "вылетает на старте"
   Установщик проверяет конфиг nginx (`nginx -t`) и при ошибке выключает только наш сайт.
 - Сайт перерисовывается сам после каждого импорта/отката и при смене статуса сервера;
   вручную — `vdist render`.
-- Что отдаётся: `/` (без кеша, с ETag), `/static/*` (имена с хешем, кеш на год), `/downloads/<версия>/*`
-  (неизменяемые, кеш на год, докачка), `/manifest.json` и `/status.json` (без кеша, CORS),
-  `/update/*` (API для будущего автообновления). Всё остальное — 404, включая служебные
-  dot-файлы; `state/` и `staging/` вне корня сайта.
+- Что отдаётся:
+  - `/` — без кеша, с ETag;
+  - `/static/*` — имена с хешем, кеш на год;
+  - `/downloads/<версия>/*` — неизменяемые, кеш на год, докачка;
+  - `/manifest.json`, `/status.json`, `/status-test.json` — без кеша, CORS;
+  - `/update/*` — API для будущего автообновления;
+  - `/preview/*` — превью для приёмки, noindex.
+
+  Всё остальное — 404, включая служебные dot-файлы. `state/` и `staging/` лежат вне корня
+  сайта.
 - Логи: `/var/log/nginx/veloren-dist.{access,error}.log`.
 
 ### Домен
 
 Основной адрес — `https://veloren.wise-dream.site/` (A-запись в DNS-зоне wise-dream.site,
 Namecheap; меняется только вручную в панели регистратора). Тот же сайт отвечает и на
-`https://95-216-13-167.sslip.io/` — это имя не требует DNS, и на нём же работает сервер
-авторизации (`:14010`), адрес которого зашит в клиент как доверенный, поэтому он остаётся.
+`https://95-216-13-167.sslip.io/` — это имя не требует DNS. На нём же работает сервер
+авторизации основного мира (`:14010`), его адрес объявляют клиенты 0.1.0, поэтому имя остаётся.
+План переноса сервера входа на домен проекта — `docs/design/LOGIN_SCREEN.md`, «Перенос сервера
+входа на домен проекта».
 
 - Список имён сайта — `DOMAINS` в `distribution/server/install.sh`; для каждого имени с
   сертификатом Let's Encrypt installer создаёт HTTPS-блок, остальные получают только редирект.
@@ -359,8 +397,11 @@ Namecheap; меняется только вручную в панели реги
 
 ## Файлы на сервере
 
-Тестовый сервер: `/opt/veloren-test` (`compose.yaml`, `deploy.env`, `userdata/`, `maps/`, `backups/`,
-`state/target`, `logs/`), команда `/usr/local/bin/veloren-test`, служба `veloren-test-cd.service`.
+Тестовый сервер:
+- `/opt/veloren-test`: `compose.yaml`, `deploy.env`, `userdata/`, `maps/`, `backups/`,
+  `state/target`, `logs/`;
+- сервер входа: `auth/data`, `auth/tls`, `auth-cert-hook.sh`;
+- команда `/usr/local/bin/veloren-test`, служба `veloren-test-cd.service`.
 Общий кеш сборки сервера: `/opt/veloren/build/target`.
 
 
@@ -369,7 +410,8 @@ Namecheap; меняется только вручную в панели реги
   bin/vdist                 инструмент (vdist.py), также /usr/local/bin/vdist
   release.env, site/        копии из репозитория (install.sh)
   public/                   корень сайта
-    index.html manifest.json status.json robots.txt
+    index.html manifest.json status.json status-test.json robots.txt
+    preview/<имя>/          превью для приёмки (вручную, noindex)
     static/                 css/js/шрифты/картинки с хешем в имени
     downloads/<версия>/     *.zip, SHA256SUMS, release.json
     update/                 статическая копия API сервера Airshipper

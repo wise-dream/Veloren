@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Concept C: title card over the world</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* C. Title card: no panels at all. The world fills the screen, a dark scrim rises from the
+   bottom and the interface is typography set on it, in one centred column, like the title card
+   of a film. A thin strip along the bottom edge carries the secondary actions. */
+.world { background-position: 50% 30%; }
+.scrim { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(15,18,20,0) 0%, rgba(15,18,20,.15) 30%, rgba(15,18,20,.82) 62%, rgba(15,18,20,.92) 100%); }
+.col { position: absolute; left: 50%; transform: translateX(-50%); bottom: 132px; width: 720px; text-align: center; }
+h1 { font-size: 128px; color: var(--bone); text-shadow: 0 4px 0 rgba(15,18,20,.5); }
+.server { margin: 24px 0 40px; font-size: 26px; }
+.server .name { font-weight: 700; }
+.server .status { margin-left: 16px; vertical-align: 2px; }
+.server p { color: var(--bone-dim); font-size: 22px; margin-top: 6px; }
+.form { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; text-align: left; }
+.field { background: rgba(29,21,14,.85); }
+.actions { margin-top: 32px; display: flex; justify-content: center; align-items: center; gap: 40px; }
+.actions .btn { height: 72px; padding: 0 64px; }
+.strip { position: absolute; left: 0; right: 0; bottom: 0; height: 72px; display: flex; align-items: center; gap: 48px;
+  padding: 0 64px; border-top: 2px solid var(--rule); background: rgba(15,18,20,.6); }
+.strip .ver { font-size: 20px; color: var(--bone-dim); }
+.strip .sp { flex: 1; }
+</style></head>
+<body>
+<div class="world" id="w"></div><div class="scrim"></div>
+<div class="col">
+  <h1 class="pixel">Wise Dream</h1>
+  <div class="server"><span class="name">Private Veloren World</span><span class="status on"><b></b>в сети</span>
+    <p>Приватный сервер для друзей. Приятной игры!</p></div>
+  <div class="form">
+    <div><span class="label">Имя в игре</span><input class="field" value="Странник"></div>
+    <div><span class="label">Пароль сервера</span><input class="field focus" type="password" value="************"></div>
+  </div>
+  <div class="actions"><span class="check"><i></i>Запомнить пароль</span>
+    <span class="btn-wrap"><button class="btn">Войти в мир</button></span></div>
+</div>
+<div class="strip"><span class="ver">Клиент 0.2.0, основан на Veloren</span><span class="sp"></span>
+  <a class="link" href="#">Другой сервер</a><a class="link" href="#">Настройки</a><a class="link" href="#">Сайт проекта</a><a class="link" href="#">Выход</a></div>
+<script>
+const bg = new URLSearchParams(location.search).get("bg") || "28";
+document.getElementById("w").style.backgroundImage = `url(../../../../assets/voxygen/background/bg_${bg}.jpg)`;
+</script>
+</body></html>

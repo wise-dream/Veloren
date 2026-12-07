@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Concept A: cinematic horizon</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* A. Cinematic horizon: the world takes the upper 70 %, the interface is the ground under it.
+   A stepped voxel skyline (as on the site) turns the picture into an earth band that holds
+   server, form and action in one horizontal row. */
+.world { background-position: 50% 40%; bottom: 300px; }
+.sky-title { position: absolute; left: 96px; top: 80px; text-shadow: 0 4px 0 rgba(15,18,20,.55); }
+.sky-title h1 { font-size: 128px; color: var(--bone); }
+.sky-title p { font-size: 28px; color: var(--bone); margin-top: 16px; max-width: 30ch; text-shadow: 0 2px 8px rgba(15,18,20,.6); }
+.band { position: absolute; left: 0; right: 0; bottom: 0; height: 332px; }
+.band .edge { position: absolute; left: 0; right: 0; top: 0; height: 32px; display: flex; align-items: flex-end; }
+.band .edge i { flex: 0 0 64px; background: var(--earth); }
+.band .ground { position: absolute; inset: 32px 0 0 0; background: var(--earth); }
+.row { position: absolute; left: 96px; right: 96px; top: 64px; display: grid;
+  grid-template-columns: minmax(380px, 1fr) minmax(560px, 1.4fr) auto; gap: 64px; align-items: start; }
+.server h2 { font-size: 34px; font-weight: 700; margin: 12px 0 8px; }
+.server p { color: var(--bone-dim); font-size: 22px; max-width: 36ch; }
+.form { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.form .check { grid-column: 1 / -1; }
+.go { display: flex; flex-direction: column; gap: 20px; align-items: flex-start; padding-top: 40px; }
+.go .btn { height: 72px; padding: 0 48px; }
+.foot { position: absolute; left: 96px; right: 96px; bottom: 24px; display: flex; gap: 48px; align-items: center;
+  border-top: 2px solid var(--rule); padding-top: 16px; font-size: 20px; color: var(--bone-dim); }
+.foot .sp { flex: 1; }
+.foot .link { font-size: 32px; }
+</style></head>
+<body>
+<div class="world" id="w"></div>
+<div class="sky-title"><h1 class="pixel">Wise Dream</h1><p>Ролевая игра в огромном мире из вокселей</p></div>
+<div class="band">
+  <div class="edge" id="edge"></div><div class="ground"></div>
+  <div class="row">
+    <div class="server">
+      <span class="status on"><b></b>Сервер в сети</span>
+      <h2>Private Veloren World</h2>
+      <p>Приватный сервер для друзей. Приятной игры!</p>
+    </div>
+    <div class="form">
+      <div><span class="label">Имя в игре</span><input class="field" value="Странник"></div>
+      <div><span class="label">Пароль сервера</span><input class="field focus" type="password" value="************"></div>
+      <span class="check"><i></i>Запомнить пароль на этом компьютере</span>
+    </div>
+    <div class="go">
+      <span class="btn-wrap"><button class="btn">Войти в мир</button></span>
+      <a class="link" href="#">Другой сервер</a>
+    </div>
+  </div>
+  <div class="foot"><span>Клиент 0.2.0, основан на Veloren</span><span class="sp"></span>
+    <a class="link" href="#">Настройки</a><a class="link" href="#">Сайт проекта</a><a class="link" href="#">Выход</a></div>
+</div>
+<script>
+const bg = new URLSearchParams(location.search).get("bg") || "28";
+document.getElementById("w").style.backgroundImage = `url(../../../../assets/voxygen/background/bg_${bg}.jpg)`;
+// deterministic stepped skyline: heights in 16-unit steps
+const e = document.getElementById("edge"); const h = [0,16,16,32,16,0,0,16,32,32,16,0,16,0,0,16];
+for (let i = 0; i < 60; i++) { const b = document.createElement("i"); b.style.height = h[(i*7+3)%h.length] + "px"; e.appendChild(b); }
+</script>
+</body></html>

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><title>Concept B: asymmetric slab</title>
+<link rel="stylesheet" href="tokens.css">
+<style>
+/* B. Asymmetric slab: a fixed-width column of earth (640 units) with a stepped cliff edge holds
+   everything needed to log in, top to bottom; the rest of the screen is the world, untouched.
+   Wider screens only give more world; the column never stretches. */
+.world { background-position: 70% 50%; left: 600px; }
+.slab { position: absolute; left: 0; top: 0; bottom: 0; width: 640px; background: rgba(42,31,21,.97);
+  padding: 72px 72px 40px 72px; display: flex; flex-direction: column; }
+.cliff { position: absolute; left: 640px; top: 0; bottom: 0; width: 32px; display: flex; flex-direction: column; }
+.cliff i { flex: 0 0 64px; background: rgba(42,31,21,.97); }
+h1 { font-size: 96px; color: var(--bone); }
+.tag { font-size: 24px; color: var(--bone-dim); margin-top: 12px; }
+.server { margin-top: 64px; padding: 24px 0; border-top: 2px solid var(--rule); border-bottom: 2px solid var(--rule); }
+.server h2 { font-size: 34px; font-weight: 700; margin: 12px 0 6px; }
+.server p { color: var(--bone-dim); font-size: 22px; }
+.form { margin-top: 40px; display: flex; flex-direction: column; gap: 24px; }
+.form .btn-wrap, .form .btn { width: 100%; }
+.form .btn { height: 72px; }
+.alt { margin-top: 20px; }
+.sp { flex: 1; }
+.foot { display: flex; gap: 40px; align-items: baseline; }
+.foot .ver { margin-left: auto; font-size: 20px; color: var(--bone-dim); }
+</style></head>
+<body>
+<div class="world" id="w"></div>
+<div class="slab">
+  <h1 class="pixel">Wise Dream</h1>
+  <p class="tag">Ролевая игра в огромном мире из вокселей</p>
+  <div class="server">
+    <span class="status on"><b></b>Сервер в сети</span>
+    <h2>Private Veloren World</h2>
+    <p>Приватный сервер для друзей. Приятной игры!</p>
+  </div>
+  <div class="form">
+    <div><span class="label">Имя в игре</span><input class="field" value="Странник"></div>
+    <div><span class="label">Пароль сервера</span><input class="field focus" type="password" value="************">
+      <div class="hint">Общий пароль, который дал администратор сервера</div></div>
+    <span class="check"><i></i>Запомнить пароль на этом компьютере</span>
+    <span class="btn-wrap"><button class="btn">Войти в мир</button></span>
+  </div>
+  <a class="link alt" href="#">Другой сервер</a>
+  <div class="sp"></div>
+  <div class="foot"><a class="link" href="#">Настройки</a><a class="link" href="#">Сайт</a><a class="link" href="#">Выход</a>
+    <span class="ver">Клиент 0.2.0</span></div>
+</div>
+<div class="cliff" id="cliff"></div>
+<script>
+const bg = new URLSearchParams(location.search).get("bg") || "28";
+document.getElementById("w").style.backgroundImage = `url(../../../../assets/voxygen/background/bg_${bg}.jpg)`;
+const c = document.getElementById("cliff"); const w = [0,16,32,16,0,16,32,32,16,0,0,16];
+for (let i = 0; i < 20; i++) { const b = document.createElement("i"); b.style.width = w[(i*5+2)%w.length] + "px"; c.appendChild(b); }
+</script>
+</body></html>
