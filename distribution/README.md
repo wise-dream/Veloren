@@ -80,7 +80,10 @@ git до архива, который игрок скачивает с сайт�
   Veloren) и с `shaderc-from-source`;
 - `VELOREN_USERDATA_STRATEGY=executable`: настройки и миры в `userdata/` рядом с игрой, без
   пересечения с официальной установкой;
-- Windows: статический CRT (`+crt-static`) — Visual C++ Redistributable не нужен;
+- Windows: статический CRT (`+crt-static`) — Visual C++ Redistributable не нужен; exe собран как
+  GUI-приложение (как `#![windows_subsystem = "windows"]`), без консольного окна рядом с игрой —
+  официальные сборки прячут его через лаунчер, а у нас лаунчера нет. Логи — в `userdata/voxygen/logs`,
+  фатальные ошибки игра показывает диалогом;
 - в меню «Мультиплеер» по умолчанию наш сервер, его сервер авторизации — доверенный
   (`voxygen/src/settings/networking.rs`).
 
@@ -109,8 +112,16 @@ VELOREN_GIT_VERSION=$veloren_git_version VELOREN_USERDATA_STRATEGY=executable \
 distribution/build/package.sh linux-x86_64 target/$CARGO_PROFILE/veloren-voxygen out --dev
 ```
 
-Windows собирается так же в «x64 Native Tools Command Prompt» (MSVC) с
-`RUSTFLAGS="-C target-feature=+crt-static"`. Проверить бинарник:
+Windows собирается в «x64 Native Tools Command Prompt» (MSVC) так же, как в CI:
+
+```bash
+RUSTFLAGS="-C target-feature=+crt-static" \
+  cargo rustc --locked --profile "$CARGO_PROFILE" -p veloren-voxygen --bin veloren-voxygen \
+    --no-default-features --features "$CLIENT_FEATURES" \
+    -- -C link-arg=/SUBSYSTEM:WINDOWS -C link-arg=/ENTRY:mainCRTStartup
+```
+
+Проверить бинарник:
 `distribution/build/check-binary.sh <платформа> <файл> "$veloren_git_version"`.
 
 Сборку без публикации можно запустить и в CI: Actions → Client release → Run workflow, тег,

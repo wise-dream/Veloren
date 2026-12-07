@@ -88,11 +88,16 @@ jobs:
             runner: ubuntu-22.04
             exe: veloren-voxygen
             rustflags: ""
+            link_args: ""
           - platform: windows-x86_64
             runner: windows-2022
             exe: veloren-voxygen.exe
             # Static C runtime: the game must not need the Visual C++ Redistributable.
             rustflags: "-C target-feature=+crt-static"
+            # GUI subsystem for the game binary only (what #![windows_subsystem = "windows"] does):
+            # no console window next to the game. Upstream hides it through its launcher, we ship none.
+            # Logs are in userdata/voxygen/logs, fatal errors are shown in a dialog (native-dialog).
+            link_args: "-C link-arg=/SUBSYSTEM:WINDOWS -C link-arg=/ENTRY:mainCRTStartup"
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 330
     defaults:
@@ -134,8 +139,9 @@ jobs:
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
         run: |
-          cargo build --locked --profile "$PROFILE" -p veloren-voxygen \
-            --no-default-features --features "$FEATURES"
+          # `cargo rustc` = `cargo build` of the game binary, with extra flags for that binary only.
+          cargo rustc --locked --profile "$PROFILE" -p veloren-voxygen --bin veloren-voxygen \
+            --no-default-features --features "$FEATURES" -- ${{ matrix.link_args }}
           ls -l "target/$PROFILE/${{ matrix.exe }}"
       - name: Smoke test (binary starts, embedded version)
         run: |
