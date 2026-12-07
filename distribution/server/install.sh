@@ -106,6 +106,8 @@ import re, sys
 s = open(sys.argv[1]).read()
 s = re.sub(r'server_name: "[^"]*"', 'server_name: "Wise Dream test server"', s)
 s = re.sub(r'max_players: \d+', 'max_players: 10', s)
+# Own login server of the test world (service `auth` in test-server/compose.yaml)
+s = re.sub(r'auth_server_address: [^\n]*', 'auth_server_address: Some("https://veloren.wise-dream.site:14110"),', s)
 s = s.replace('map_file: None', 'map_file: Some(LoadOrGenerate(name: "test-world-9", opts: (x_lg: 9, '
               'y_lg: 9, scale: 2.0, map_kind: Square, erosion_quality: 1.0), overwrite: false))')
 open(sys.argv[2], "w").write(s)
@@ -113,12 +115,22 @@ PY
         install -m 0644 -o 14004 -g 14004 "$HERE/test-server/description.ron" "$T/userdata/server/server_config/description.ron"
         chown 14004:14004 "$T/userdata/server/server_config/settings.ron"
     fi
+    # Test login server: own data, certificate of the site domain (renewed by certbot's hook)
+    install -d -m 0750 -o 14010 -g 14010 "$T/auth" "$T/auth/data"
+    install -m 0755 "$HERE/test-server/auth-cert-hook.sh" "$T/auth-cert-hook.sh"
+    RENEWAL=/etc/letsencrypt/renewal/veloren.wise-dream.site.conf
+    if [[ -f $RENEWAL ]]; then
+        grep -q '^renew_hook' "$RENEWAL" || sed -i '/^\[renewalparams\]/a renew_hook = /opt/veloren-test/auth-cert-hook.sh' "$RENEWAL"
+        [[ -f $T/auth/tls/fullchain.pem ]] || "$T/auth-cert-hook.sh"
+    fi
     if [[ ! -d $T/src/.git ]]; then     # local clone: no second 1.2 GB download
         git clone -q /opt/veloren/src "$T/src" && git -C "$T/src" remote set-url origin https://github.com/wise-dream/veloren.git
     fi
     systemctl daemon-reload
     systemctl enable -q --now veloren-test-cd.service
+    docker compose --project-directory "$T" -f "$T/compose.yaml" up -d auth
     echo "    veloren-test status | veloren-test deploy <ref> | veloren-test follow dev"
+    echo "    test login server: set the testers' shared password once: veloren-test auth set-password"
 fi
 
 log "render"

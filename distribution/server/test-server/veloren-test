@@ -9,6 +9,9 @@
 #   veloren-test logs             game server log (follow)
 #   veloren-test stop | start     stop the test server to free CPU/RAM, start it again
 #   veloren-test reset            wipe the test world and characters (configs and admins stay)
+#   veloren-test auth set-password|list|logs|start|stop
+#                                 the test login server (port 14110): its own shared password for
+#                                 testers (read from the prompt or stdin, never an argument)
 set -euo pipefail
 
 ROOT=/opt/veloren-test
@@ -91,5 +94,15 @@ case $cmd in
         tar -czf "$ROOT/backups/userdata-$(date -u +%Y%m%dT%H%M%SZ)-before-reset.tar.gz" --numeric-owner -C "$ROOT" userdata
         rm -rf "$ROOT/userdata/server/saves" "$ROOT/userdata/server/rtsim"
         dc up -d server; echo "world reset; backup in $ROOT/backups" ;;
-    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    auth)
+        ex() { if [[ -t 0 ]]; then dc exec auth python3 -I /app/authd.py "$@"; else dc exec -T auth python3 -I /app/authd.py "$@"; fi; }
+        case ${1:-list} in
+            set-password) ex set-shared ;;
+            list) ex list ;;
+            logs) docker logs --tail 100 veloren-test-auth 2>&1 ;;
+            start) dc up -d auth ;;
+            stop) dc stop auth ;;
+            *) die "usage: veloren-test auth set-password|list|logs|start|stop" ;;
+        esac ;;
+    *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

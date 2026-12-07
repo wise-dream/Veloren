@@ -1,8 +1,41 @@
 # Test game server: same image format and hardening as the main server (/opt/veloren/compose.yaml),
-# its own world, characters DB and configs in /opt/veloren-test, port 14104. Logins go through the
-# main auth server (same accounts and shared password). Managed by `veloren-test` (see README.md).
+# its own world, characters DB and configs in /opt/veloren-test, port 14104, and its own login
+# server (port 14110) with its own shared password, so testers never need the main password.
+# Managed by `veloren-test` (see distribution/README.md).
 name: veloren-test
 services:
+  auth:
+    # Same program and image as the main login server (built by /opt/veloren/compose.yaml from
+    # /opt/veloren/auth), separate data. Announced by the test server as
+    # https://veloren.wise-dream.site:14110 (certificate of the site, copied by auth-cert-hook.sh).
+    image: veloren-auth:local
+    container_name: veloren-test-auth
+    init: true
+    restart: unless-stopped
+    user: "14010:14010"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./auth/data:/data              # secrets.json (scrypt hashes only), users.json
+      - ./auth/tls:/tls:ro
+    ports:
+      - "14110:14010/tcp"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import ssl,urllib.request; urllib.request.urlopen('https://127.0.0.1:14010/health', timeout=3, context=ssl._create_unverified_context())"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    cpus: 0.25
+    mem_limit: 96m
+    pids_limit: 32
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "3"
+
   server:
     image: "${VELOREN_IMAGE:?VELOREN_IMAGE is not set, run: veloren-test deploy <ref>}"
     container_name: veloren-test-server

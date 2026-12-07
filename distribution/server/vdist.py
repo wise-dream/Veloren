@@ -57,6 +57,9 @@ DEPLOY_STATE = os.environ.get("VDIST_DEPLOY_STATE", "/opt/veloren/state")
 PROBE = "/opt/veloren/scripts/probe.py"
 GAME_HOST, GAME_PORT = "95.216.13.167", 14004
 AUTH_HEALTH = "https://95-216-13-167.sslip.io:14010/health"  # public name: also checks the cert
+# Test world and its own login server (distribution/server/test-server): status-test.json
+TEST_PORT = 14104
+TEST_AUTH_HEALTH = "https://veloren.wise-dream.site:14110/health"
 GH_REPO = os.environ.get("VDIST_GH_REPO", "wise-dream/veloren")
 KEEP = {"stable": 5, "experimental": 3}
 DOWNLOADS_URL = "/downloads"
@@ -530,22 +533,22 @@ def cmd_list(args):
 
 # --- status ---------------------------------------------------------------------------------
 
-def probe_server():
+def probe_server(port=GAME_PORT, auth_health=AUTH_HEALTH):
     st = {"checked_at": now_iso(), "online": False}
     try:
-        out = subprocess.run([sys.executable, "-I", PROBE, GAME_HOST, str(GAME_PORT), "--json", "--timeout", "8"],
+        out = subprocess.run([sys.executable, "-I", PROBE, GAME_HOST, str(port), "--json", "--timeout", "8"],
                              capture_output=True, text=True, timeout=20)
         if out.returncode == 0:
             info = json.loads(out.stdout)
             st.update(online=True, name=info.get("name"), git_hash=info.get("git_hash"),
                       git_date=info.get("git_date"), network_version=info.get("network_version"),
-                      address=f"{GAME_HOST}")
+                      address=GAME_HOST if port == GAME_PORT else f"{GAME_HOST}:{port}")
         else:
             st["error"] = (out.stderr or out.stdout).strip()[-200:]
     except Exception as e:
         st["error"] = str(e)[:200]
     try:
-        with urllib.request.urlopen(AUTH_HEALTH, timeout=5, context=ssl.create_default_context()) as resp:
+        with urllib.request.urlopen(auth_health, timeout=5, context=ssl.create_default_context()) as resp:
             st["auth_online"] = resp.status == 200
     except Exception:
         st["auth_online"] = False
@@ -561,6 +564,11 @@ def cmd_status(args):
     prev = read_json(os.path.join(PUBLIC, "status.json"), {})
     write_json(os.path.join(PUBLIC, "status.json"), st)
     keys = ("online", "git_hash", "auth_online", "matches_stable")
+    # The login screen of the client shows the test world's status too (no stable version there)
+    test = probe_server(TEST_PORT, TEST_AUTH_HEALTH)
+    test["stable_version"] = st["stable_version"]
+    test["matches_stable"] = bool(stable and test.get("git_hash") and stable["commit"].startswith(test["git_hash"]))
+    write_json(os.path.join(PUBLIC, "status-test.json"), test)
     if any(prev.get(k) != st.get(k) for k in keys):
         log(f"server status changed: " + ", ".join(f"{k}={st.get(k)}" for k in keys))
         with contextlib.suppress(BlockingIOError, OSError):
