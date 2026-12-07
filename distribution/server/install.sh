@@ -19,7 +19,7 @@
 #          once from the main server's configs), /usr/local/bin/veloren-test, veloren-test-cd.service
 set -euo pipefail
 
-DOMAINS=${DOMAINS:-"95-216-13-167.sslip.io game.wise-dream.site"}
+DOMAINS=${DOMAINS:-"veloren.wise-dream.site 95-216-13-167.sslip.io"}
 DIST=/opt/veloren/dist
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)

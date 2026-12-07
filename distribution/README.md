@@ -35,7 +35,7 @@ git до архива, который игрок скачивает с сайт�
    │                  перезапускает его; при неудаче откатывает userdata и образ
    ├─ vdist sync видит, что сервер работает на коммите релиза → релиз «live» → сайт обновлён
    ├─ vdist-status.timer ─ раз в минуту probe.py (настоящий протокол игры) → public/status.json
-   └─ nginx: https://95-216-13-167.sslip.io/  →  /opt/veloren/dist/public
+   └─ nginx: https://veloren.wise-dream.site/ (и 95-216-13-167.sslip.io) → /opt/veloren/dist/public
 ```
 
 Почему так:
@@ -322,20 +322,20 @@ vdist withdraw 0.2.0 --reason "вылетает на старте"
 
 ### Домен
 
-Сейчас сайт работает на `https://95-216-13-167.sslip.io/` — это имя уже было с сертификатом Let's
-Encrypt (его использует сервер авторизации), DNS не нужен. Для постоянного адреса предлагается
-`game.wise-dream.site`. DNS-зона wise-dream.site в Namecheap (dns1/dns2.registrar-servers.com),
-доступа к ней у сервера нет, поэтому нужно вручную:
+Основной адрес — `https://veloren.wise-dream.site/` (A-запись в DNS-зоне wise-dream.site,
+Namecheap; меняется только вручную в панели регистратора). Тот же сайт отвечает и на
+`https://95-216-13-167.sslip.io/` — это имя не требует DNS, и на нём же работает сервер
+авторизации (`:14010`), адрес которого зашит в клиент как доверенный, поэтому он остаётся.
 
-1. Namecheap → Domain List → wise-dream.site → Advanced DNS → Add New Record:
-   `A Record`, Host `game`, Value `95.216.13.167`, TTL Automatic.
-2. Когда `dig +short game.wise-dream.site` вернёт `95.216.13.167`, на сервере:
-   ```bash
-   certbot certonly --nginx -d game.wise-dream.site
-   sudo distribution/server/install.sh            # добавит HTTPS-блок для нового домена
-   ```
-3. Сделать его основным: `"base_url": "https://game.wise-dream.site"` в
-   `distribution/site/site.json`, закоммитить, `install.sh`. Старый адрес продолжит работать.
+- Список имён сайта — `DOMAINS` в `distribution/server/install.sh`; для каждого имени с
+  сертификатом Let's Encrypt installer создаёт HTTPS-блок, остальные получают только редирект.
+- Сертификаты: `certbot certonly --nginx -d <имя>` (как у остальных сайтов на машине:
+  `certonly` не трогает конфиги nginx), продление — штатный таймер certbot.
+- Адрес в ссылках `manifest.json`, `canonical` и `og:url` — `base_url` в
+  `distribution/site/site.json`; в `README.txt` архивов — `SITE_URL` в `distribution/release.env`.
+
+Добавить ещё одно имя: A-запись → `certbot certonly --nginx -d <имя>` → дописать в `DOMAINS` →
+`sudo distribution/server/install.sh`.
 
 ## Файлы на сервере
 
