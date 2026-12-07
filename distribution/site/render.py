@@ -146,7 +146,17 @@ def downloads_block(manifest, stable, h):
 
 
 def changes_block(manifest, h):
-    rels = [r for r in manifest["releases"]][:4]
+    # Pre-releases older than the current stable version (0.1.0-rc.3 once 0.1.0 is out) are
+    # superseded by it: they stay in manifest.json and on GitHub but are not listed as changes.
+    stable_v = (manifest["channels"].get("stable") or {}).get("latest")
+    rels, after_stable = [], False
+    for r in manifest["releases"]:                  # newest first (semver precedence)
+        if r["version"] == stable_v:
+            after_stable = True
+        elif after_stable and r["channel"] != "stable":
+            continue
+        rels.append(r)
+    rels = rels[:4]
     if not rels:
         return "<p>Изменений пока нет.</p>"
     out = []
