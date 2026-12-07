@@ -109,25 +109,29 @@ def download_rows(release, h):
     return "\n".join(rows)
 
 
+def experimental_block(exp_rel):
+    links = ", ".join(f'<a href="{e(f["url"])}" download>{e(PLATFORMS.get(f["platform"], {"title": f["platform"]})["title"])}</a>'
+                      for f in _files(exp_rel))
+    return (f'<div class="experimental"><h3>Экспериментальная сборка {e(exp_rel["version"])}</h3>'
+            f'<p>Для проверки нового до выхода стабильной версии. Её версия может не совпадать с сервером: '
+            f'для обычной игры берите стабильную. Скачать: {links}; '
+            f'<a href="{e(exp_rel["checksums_url"])}">SHA256SUMS</a>.</p></div>')
+
+
 def downloads_block(manifest, stable, h):
+    exp = (manifest["channels"].get("experimental") or {}).get("latest")
+    exp_rel = next((r for r in manifest["releases"] if r["version"] == exp), None)
     if not stable:
-        return '<p class="lead">Сборка пока не опубликована.</p>'
-    base = stable["checksums_url"].rsplit("/", 1)[0]
+        out = '<p class="lead">Стабильная сборка пока не опубликована.</p>'
+        return out + ("\n" + experimental_block(exp_rel) if exp_rel else "")
     out = [f'<p class="download-version">Версия <strong>{e(stable["version"])}</strong> от {e(h["ru_date"](stable["release_time"]))}, '
            f'собрана из коммита <a href="{e(stable["source"])}">{e(stable["commit"][:7])}</a>.</p>',
            f'<ul class="files">{download_rows(stable, h)}</ul>',
            f'<p class="download-note">Архив содержит игру целиком: устанавливать Rust, драйверы разработчика '
            f'или что-то ещё не нужно. Проверить файл: <a href="{e(stable["checksums_url"])}">SHA256SUMS</a>, '
            f'все версии — в <a href="/manifest.json">manifest.json</a>.</p>']
-    exp = (manifest["channels"].get("experimental") or {}).get("latest")
-    exp_rel = next((r for r in manifest["releases"] if r["version"] == exp), None)
     if exp_rel and exp_rel["release_time"] > stable["release_time"]:
-        links = ", ".join(f'<a href="{e(f["url"])}" download>{e(PLATFORMS.get(f["platform"], {"title": f["platform"]})["title"])}</a>'
-                          for f in _files(exp_rel))
-        out.append(f'<div class="experimental"><h3>Экспериментальная сборка {e(exp_rel["version"])}</h3>'
-                   f'<p>Для проверки нового до выхода стабильной версии. Её версия может не совпадать с сервером: '
-                   f'для обычной игры берите стабильную. Скачать: {links}; '
-                   f'<a href="{e(exp_rel["checksums_url"])}">SHA256SUMS</a>.</p></div>')
+        out.append(experimental_block(exp_rel))
     older = [r for r in manifest["releases"] if r["channel"] == "stable" and r["version"] != stable["version"]]
     if older:
         items = []
@@ -136,7 +140,7 @@ def downloads_block(manifest, stable, h):
                               for f in _files(r))
             items.append(f'<li><strong>{e(r["version"])}</strong> от {e(h["ru_date"](r["release_time"]))}: {links}</li>')
         out.append(f'<details class="older"><summary>Предыдущие версии ({len(older)})</summary>'
-                   f'<p>Подключиться к серверу с ними нельзя, если сервер уже обновлён.</p>'
+                   f'<p>Для игры на нашем сервере нужна актуальная версия: со старой игра предупредит о несовпадении версий, а после крупных обновлений не подключится.</p>'
                    f'<ul>{"".join(items)}</ul></details>')
     return "\n".join(out)
 
