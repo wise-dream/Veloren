@@ -13,6 +13,10 @@
 #   nginx: sites-available/veloren-dist + snippets/veloren-dist-*.conf; one HTTPS server block per
 #          domain in DOMAINS that already has a Let's Encrypt certificate
 #   systemd: vdist-sync.timer (every 2 min), vdist-status.timer (every minute)
+#   game server CD: /opt/veloren/scripts/deploy.sh (distribution/server/game/deploy.sh); the running
+#          veloren-cd.service picks the new file up at its next poll
+#   test server (TEST_SERVER=0 to skip): /opt/veloren-test (compose, deploy.env, own userdata seeded
+#          once from the main server's configs), /usr/local/bin/veloren-test, veloren-test-cd.service
 set -euo pipefail
 
 DOMAINS=${DOMAINS:-"95-216-13-167.sslip.io game.wise-dream.site"}
@@ -70,6 +74,52 @@ for unit in vdist-sync.service vdist-sync.timer vdist-status.service vdist-statu
 done
 systemctl daemon-reload
 systemctl enable --now vdist-sync.timer vdist-status.timer
+
+log "game server deploy script"
+if ! cmp -s "$HERE/game/deploy.sh" /opt/veloren/scripts/deploy.sh; then
+    [[ -f /opt/veloren/scripts/deploy.sh ]] && cp -p /opt/veloren/scripts/deploy.sh "/opt/veloren/scripts/deploy.sh.bak-$(date -u +%Y%m%d%H%M%S)"
+    # New inode: a deploy that is running right now keeps reading its old copy.
+    install -m 0755 "$HERE/game/deploy.sh" /opt/veloren/scripts/deploy.sh.new
+    mv /opt/veloren/scripts/deploy.sh.new /opt/veloren/scripts/deploy.sh
+    echo "    updated /opt/veloren/scripts/deploy.sh (previous copy: deploy.sh.bak-*)"
+fi
+
+if [[ ${TEST_SERVER:-1} == 1 ]]; then
+    log "test game server (/opt/veloren-test, port 14104)"
+    T=/opt/veloren-test
+    install -d -m 0755 "$T" "$T/state" "$T/logs" "$T/backups"
+    install -m 0644 "$HERE/test-server/compose.yaml" "$T/compose.yaml"
+    install -m 0644 "$HERE/test-server/deploy.env" "$T/deploy.env"
+    install -m 0755 "$HERE/test-server/rollback-test.sh" "$T/rollback-test.sh"
+    install -m 0755 "$HERE/test-server/veloren-test" /usr/local/bin/veloren-test
+    install -m 0644 "$HERE/test-server/veloren-test-cd.service" /etc/systemd/system/veloren-test-cd.service
+    if [[ ! -d $T/userdata ]]; then     # first install: configs (not world, not characters) from the main server
+        P=/opt/veloren/userdata
+        install -d -m 0750 -o 14004 -g 14004 "$T/userdata" "$T/userdata/server" "$T/userdata/server/server_config" "$T/userdata/server-cli"
+        install -d -m 0755 -o 14004 -g 14004 "$T/maps"
+        cp -p "$P/server-cli/settings.ron" "$T/userdata/server-cli/"
+        for f in admins.ron banlist.ron whitelist.ron server_physics_force.ron; do
+            [[ -f $P/server/server_config/$f ]] && cp -p "$P/server/server_config/$f" "$T/userdata/server/server_config/"
+        done
+        python3 - "$P/server/server_config/settings.ron" "$T/userdata/server/server_config/settings.ron" <<'PY'
+import re, sys
+s = open(sys.argv[1]).read()
+s = re.sub(r'server_name: "[^"]*"', 'server_name: "Wise Dream test server"', s)
+s = re.sub(r'max_players: \d+', 'max_players: 10', s)
+s = s.replace('map_file: None', 'map_file: Some(LoadOrGenerate(name: "test-world-9", opts: (x_lg: 9, '
+              'y_lg: 9, scale: 2.0, map_kind: Square, erosion_quality: 1.0), overwrite: false))')
+open(sys.argv[2], "w").write(s)
+PY
+        install -m 0644 -o 14004 -g 14004 "$HERE/test-server/description.ron" "$T/userdata/server/server_config/description.ron"
+        chown 14004:14004 "$T/userdata/server/server_config/settings.ron"
+    fi
+    if [[ ! -d $T/src/.git ]]; then     # local clone: no second 1.2 GB download
+        git clone -q /opt/veloren/src "$T/src" && git -C "$T/src" remote set-url origin https://github.com/wise-dream/veloren.git
+    fi
+    systemctl daemon-reload
+    systemctl enable -q --now veloren-test-cd.service
+    echo "    veloren-test status | veloren-test deploy <ref> | veloren-test follow dev"
+fi
 
 log "render"
 "$DIST/bin/vdist" status

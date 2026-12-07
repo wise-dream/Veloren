@@ -1,0 +1,119 @@
+# Test builds of the game client for development: no release, nothing on the site.
+#
+# Push to `dev` or any `dev/*` branch (or run it by hand for any branch/commit) and get Windows and
+# Linux zips as workflow artifacts in ~10-20 minutes. Differences from client-release.yml:
+#   - profile `no_overflow` (optimized, no LTO, incremental) instead of `release-thinlto`: much
+#     faster to build, a bit slower to run;
+#   - the cargo cache is kept per branch, so a push that touches only the game's own crates
+#     rebuilds just those;
+#   - features add the egui debug UI; Windows keeps the console window with the game's log;
+#   - version `0.0.0-dev.<hash>`: the game compares commit hash + time with the server, so a test
+#     build connects without a version warning to a server built from the same commit, e.g. the
+#     test server: `veloren-test deploy <branch>` or `veloren-test follow dev` on the server.
+name: Client dev build
+
+on:
+  push:
+    branches: ["dev", "dev/**"]
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit to build (default: the selected branch)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: client-dev-${{ github.ref }}-${{ inputs.ref }}
+  cancel-in-progress: true          # a newer push replaces an older build of the same branch
+
+env:
+  CARGO_TERM_COLOR: never
+  PROFILE: no_overflow
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x86_64
+            runner: ubuntu-22.04
+            exe: veloren-voxygen
+            rustflags: ""
+          - platform: windows-x86_64
+            runner: windows-2022
+            exe: veloren-voxygen.exe
+            rustflags: "-C target-feature=+crt-static"
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Free disk space
+        if: runner.os == 'Linux'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: System packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends libasound2-dev libudev-dev ninja-build mold
+      - name: Ninja (shaderc build)
+        if: runner.os == 'Windows'
+        run: ninja --version || choco install ninja -y --no-progress
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref || github.ref }}
+          fetch-depth: 1
+      - name: Version
+        id: v
+        run: |
+          eval "$(distribution/build/version.sh --dev)"
+          source distribution/release.env
+          echo "VELOREN_GIT_VERSION=$veloren_git_version" >> "$GITHUB_ENV"
+          echo "FEATURES=$CLIENT_FEATURES,egui-ui" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - name: Rust toolchain (from rust-toolchain)
+        run: |
+          rustup toolchain install "$(tr -d '[:space:]' < rust-toolchain)" --profile minimal
+          rustc -V | tee rustc.txt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: dev-${{ matrix.platform }}
+          cache-on-failure: true
+      - name: Build client
+        env:
+          RUSTFLAGS: ${{ matrix.rustflags }}
+          VELOREN_USERDATA_STRATEGY: executable
+        run: |
+          cargo build --locked --profile "$PROFILE" -p veloren-voxygen --bin veloren-voxygen \
+            --no-default-features --features "$FEATURES"
+      - name: Smoke test
+        run: |
+          "target/$PROFILE/${{ matrix.exe }}" list-wgpu-backends
+          grep -qaF -- "$VELOREN_GIT_VERSION" "target/$PROFILE/${{ matrix.exe }}"
+      - name: Package
+        run: |
+          zip=$(distribution/build/package.sh ${{ matrix.platform }} "target/$PROFILE/${{ matrix.exe }}" out --dev rustc.txt)
+          echo "ZIP=$zip" >> "$GITHUB_ENV"
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veloren-wd-${{ steps.v.outputs.version }}-${{ matrix.platform }}
+          path: out/*.zip
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error
+      - name: Summary
+        run: |
+          {
+            echo "### ${{ matrix.platform }}: ${{ steps.v.outputs.version }}"
+            echo "Commit \`${{ steps.v.outputs.commit }}\`, profile \`$PROFILE\`, features \`$FEATURES\`."
+            echo "Download: the artifact below (GitHub login needed), unzip, run."
+            echo "Same version on the test server: \`veloren-test deploy ${{ steps.v.outputs.commit }}\`, then connect to \`95.216.13.167:14104\`."
+          } >> "$GITHUB_STEP_SUMMARY"

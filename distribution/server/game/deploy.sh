@@ -41,6 +41,7 @@ KEEP_BACKUPS=${KEEP_BACKUPS:-5}
 KEEP_LOGS=${KEEP_LOGS:-30}
 IMAGE_REPO=${IMAGE_REPO:-veloren-server}
 REUSE_REPOS=${REUSE_REPOS-veloren-server-test}  # images of the same commit built by another instance
+SERVER_PROFILE=${SERVER_PROFILE:-release}       # cargo profile; images are reused only within one
 CONTAINER=${CONTAINER:-veloren-server}
 GAME_PORT=${GAME_PORT:-14004}                   # host port, for the protocol check
 STATUS_CONTEXT=${STATUS_CONTEXT:-deploy/server}
@@ -196,8 +197,11 @@ log "deploying $GH_REPO@$SHA (track: $TRACK); running now: ${deployed:-nothing}"
 gh_status pending "Building server..."
 
 IMAGE=$IMAGE_REPO:$SHORT
-image_of() { # image -> true if it exists and was built from $SHA
-    [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null) == "$SHA" ]]
+image_of() { # image -> true if it exists and was built from $SHA with $SERVER_PROFILE
+    local rev prof
+    rev=$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$1" 2>/dev/null) || return 1
+    prof=$(docker image inspect -f '{{index .Config.Labels "org.veloren.cargo-profile"}}' "$1" 2>/dev/null)
+    [[ $rev == "$SHA" && ${prof:-release} == "$SERVER_PROFILE" ]]
 }
 for repo in $REUSE_REPOS; do
     if ! image_of "$IMAGE" && image_of "$repo:$SHORT"; then
@@ -219,18 +223,19 @@ else
     # --- build ----------------------------------------------------------------------------------
     rustup toolchain install >/dev/null 2>&1 || rustup toolchain install   # version from rust-toolchain
     start=$SECONDS
-    if ! nice -n 19 cargo build --release --locked -p veloren-server-cli -j "$JOBS"; then
+    if ! nice -n 19 cargo build --profile "$SERVER_PROFILE" --locked -p veloren-server-cli -j "$JOBS"; then
         fail "cargo build failed (see $LOG)"
     fi
     log "cargo build ok in $((SECONDS - start))s"
 
     rm -rf "$CTX" && mkdir -p "$CTX/assets"
-    cp "$CARGO_TARGET_DIR/release/veloren-server-cli" "$CTX/"
+    cp "$CARGO_TARGET_DIR/$SERVER_PROFILE/veloren-server-cli" "$CTX/"
     cp -a assets/common assets/server assets/world "$CTX/assets/"
     cp server-cli/Dockerfile "$CTX/Dockerfile"
     if ! docker build -t "$IMAGE" \
             --label org.opencontainers.image.source="https://github.com/$GH_REPO" \
             --label org.opencontainers.image.revision="$SHA" \
+            --label org.veloren.cargo-profile="$SERVER_PROFILE" \
             "$CTX"; then
         fail "docker build failed (see $LOG)"
     fi

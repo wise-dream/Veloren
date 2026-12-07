@@ -42,8 +42,14 @@ trap 'rm -rf "$work"' EXIT
 stage="$work/root"
 mkdir -p "$stage"
 
-# Game files exactly as committed (no untracked or ignored files can slip in).
-git -C "$ROOT" archive --format=tar "$commit" assets LICENSE | tar -x -C "$stage"
+# Game files exactly as committed (no untracked or ignored files can slip in). Local dev builds
+# (--dev with PACKAGE_WORKTREE=1) take the working tree instead: tracked and new, not ignored files.
+if [[ $TAG == --dev && ${PACKAGE_WORKTREE:-} == 1 ]]; then
+    (cd "$ROOT" && git ls-files -z --cached --others --exclude-standard -- assets LICENSE \
+        | xargs -0 cp --parents -t "$stage")
+else
+    git -C "$ROOT" archive --format=tar "$commit" assets LICENSE | tar -x -C "$stage"
+fi
 install -m 0755 "$BIN" "$stage/$exe"
 if [[ -n $TPL_FILE && -s $TPL_FILE ]]; then
     install -m 0644 "$TPL_FILE" "$stage/THIRD-PARTY-LICENSES.txt"
