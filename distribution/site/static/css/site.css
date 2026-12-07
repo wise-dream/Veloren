@@ -118,7 +118,8 @@ span.pixel, .sha-value.pixel { font-size: 32px; line-height: 0; }
 .hero-lead { font-size: 1.5rem; line-height: 1.4; font-weight: 500; max-width: 31ch; margin-bottom: 28px; }
 .cta .button { --face: var(--ink); --text: var(--sun); --shade: #0d0905; }
 .hero a.button, .hero a.button:hover { color: var(--text); text-decoration: none; }
-.hero-meta { margin: 16px 0 0; font-size: 1.0625rem; line-height: 1.5; max-width: 40ch; font-weight: 500; }
+.hero-meta { margin: 16px 0 0; font-size: 1.0625rem; line-height: 1.5; max-width: 46ch; font-weight: 500; }
+.cta-mobile-note { margin: 0 0 16px; }
 
 .horizon {
   position: absolute; left: 0; right: 0; bottom: -1px; z-index: 1;
@@ -132,7 +133,7 @@ span.pixel, .sha-value.pixel { font-size: 32px; line-height: 0; }
 .cave { background: var(--cave); }
 .bedrock { background: var(--bedrock); color: var(--bone-dim); padding-block: 56px 72px; }
 
-h2.pixel { font-size: 48px; line-height: 1; color: var(--sun); margin-bottom: 32px; }
+h2.pixel { font-size: 64px; line-height: 1; color: var(--sun); margin-bottom: 40px; }
 h3 { font-size: 1.3125rem; line-height: 1.3; font-weight: 700; }
 .lead { font-size: 1.375rem; line-height: 1.5; }
 
@@ -233,6 +234,7 @@ h3 { font-size: 1.3125rem; line-height: 1.3; font-weight: 700; }
 /* --- narrower screens ----------------------------------------------------------------------- */
 @media (max-width: 1180px) {
   .wordmark { font-size: 128px; }
+  h2.pixel { font-size: 48px; margin-bottom: 32px; }
   .hero-body { grid-template-columns: 1fr minmax(0, 52%); }
 }
 

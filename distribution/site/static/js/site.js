@@ -15,6 +15,12 @@
   }
 
   var primary = document.querySelector("[data-primary]");
+  if (primary && platform() === "mobile") {
+    var note = document.createElement("p");
+    note.className = "hero-meta cta-mobile-note";
+    note.textContent = "Это игра для компьютера с Windows или Linux: скачивайте её на компьютере.";
+    primary.parentNode.insertBefore(note, primary);
+  }
   if (primary && platform() === "linux" && primary.dataset.linuxHref) {
     var secondary = document.querySelector("[data-secondary]");
     var winHref = primary.getAttribute("href");

@@ -216,9 +216,16 @@ else
     [[ -d $SRC/.git ]] || git clone "$REPO_URL" "$SRC"
     git -C "$SRC" fetch --prune --tags origin
     git -C "$SRC" cat-file -e "$SHA^{commit}" 2>/dev/null || git -C "$SRC" fetch origin "$SHA"
+    [[ $(git -C "$SRC" cat-file -t "$SHA") == commit ]] || fail "${SHA:0:12} is not a commit"
     git -C "$SRC" checkout --force --detach "$SHA"
     git -C "$SRC" clean -ffdxq
     cd "$SRC"
+    # The version the server reports to clients (they compare hash + commit time). Set explicitly:
+    # common/build.rs has no rerun-if directives, so on an incremental build in which common/
+    # did not change it would keep the previous commit's hash. rustc tracks this variable.
+    tag=$(git describe --exact-match --tags HEAD 2>/dev/null || true)
+    export VELOREN_GIT_VERSION="$tag/${SHA:0:8}/$(git log -1 --format=%ct HEAD)"
+    log "version: $VELOREN_GIT_VERSION"
 
     # --- build ----------------------------------------------------------------------------------
     rustup toolchain install >/dev/null 2>&1 || rustup toolchain install   # version from rust-toolchain
@@ -227,6 +234,8 @@ else
         fail "cargo build failed (see $LOG)"
     fi
     log "cargo build ok in $((SECONDS - start))s"
+    grep -qaF -- "/${SHA:0:8}/" "$CARGO_TARGET_DIR/$SERVER_PROFILE/veloren-server-cli" \
+        || fail "the built server does not carry commit ${SHA:0:8} (stale build?); the running server was not touched"
 
     rm -rf "$CTX" && mkdir -p "$CTX/assets"
     cp "$CARGO_TARGET_DIR/$SERVER_PROFILE/veloren-server-cli" "$CTX/"

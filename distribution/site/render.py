@@ -154,7 +154,7 @@ def changes_block(manifest, h):
         tag = ' <span class="tag">экспериментальная</span>' if r["channel"] != "stable" else ""
         out.append(f'<article class="change"><h3><span class="pixel">{e(r["version"])}</span>{tag}</h3>'
                    f'<p class="change-date">{e(h["ru_date"](r["release_time"]))}</p>'
-                   f'<div class="change-notes">{h["md_to_html"](r["notes"] or "Без описания.")}</div></article>')
+                   f'<div class="change-notes">{h["md_to_html"](r["notes"] or "Описание изменений к этой сборке не добавлено.")}</div></article>')
     return "\n".join(out)
 
 

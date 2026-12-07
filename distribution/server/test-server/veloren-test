@@ -24,7 +24,11 @@ die() { echo "veloren-test: $*" >&2; exit 1; }
 resolve() { # ref -> full commit sha
     local ref=$1 sha
     if [[ $ref =~ ^[0-9a-f]{40}$ ]]; then echo "$ref"; return; fi
-    sha=$(git ls-remote "$REPO_URL" "refs/tags/$ref^{}" "refs/tags/$ref" "refs/heads/$ref" | head -1 | cut -f1)
+    local out
+    out=$(git ls-remote "$REPO_URL" "refs/tags/$ref" "refs/tags/$ref^{}" "refs/heads/$ref")
+    # An annotated tag is listed twice: the tag object and, as <tag>^{}, the commit it points to.
+    sha=$(awk -v t="refs/tags/$ref^{}" -v l="refs/tags/$ref" -v h="refs/heads/$ref" \
+        '$2==t{c=$1} $2==l{lt=$1} $2==h{b=$1} END{print c ? c : (lt ? lt : b)}' <<<"$out")
     if [[ -z $sha && $ref =~ ^[0-9a-f]{7,39}$ ]]; then
         sha=$(gh api "repos/wise-dream/veloren/commits/$ref" --jq .sha 2>/dev/null || true)
     fi
