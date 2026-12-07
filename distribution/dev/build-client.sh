@@ -31,7 +31,8 @@ VELOREN_GIT_VERSION=$veloren_git_version VELOREN_USERDATA_STRATEGY=executable \
         --no-default-features --features "$FEATURES"
 echo "build: $((SECONDS - start)) s (profile $PROFILE, features $FEATURES)" >&2
 bin=${CARGO_TARGET_DIR:-$ROOT/target}/$PROFILE/veloren-voxygen
-zip=$(PACKAGE_WORKTREE=1 "$HERE/../build/package.sh" linux-x86_64 "$bin" "$OUT" --dev)
+zip=$(PACKAGE_WORKTREE=1 PACKAGE_PROFILE=$PROFILE PACKAGE_FEATURES=$FEATURES \
+    "$HERE/../build/package.sh" linux-x86_64 "$bin" "$OUT" --dev)
 if [[ -n $dirty ]]; then
     mv "$zip" "${zip%.zip}.dirty.zip" && zip=${zip%.zip}.dirty.zip
     echo "note: built with uncommitted changes (code and assets from the working tree)" >&2

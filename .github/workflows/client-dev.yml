@@ -99,7 +99,8 @@ jobs:
           grep -qaF -- "$VELOREN_GIT_VERSION" "target/$PROFILE/${{ matrix.exe }}"
       - name: Package
         run: |
-          zip=$(distribution/build/package.sh ${{ matrix.platform }} "target/$PROFILE/${{ matrix.exe }}" out --dev rustc.txt)
+          zip=$(PACKAGE_PROFILE=$PROFILE PACKAGE_FEATURES=$FEATURES \
+            distribution/build/package.sh ${{ matrix.platform }} "target/$PROFILE/${{ matrix.exe }}" out --dev rustc.txt)
           echo "ZIP=$zip" >> "$GITHUB_ENV"
           ls -l out
       - uses: actions/upload-artifact@v4

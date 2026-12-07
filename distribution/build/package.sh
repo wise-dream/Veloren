@@ -28,6 +28,12 @@ ROOT=$(git -C "$HERE" rev-parse --show-toplevel)
 # shellcheck source=../release.env
 source "$ROOT/distribution/release.env"
 eval "$("$HERE/version.sh" "$TAG")"   # tag version channel commit commit_time veloren_git_version ...
+# Dev builds record the profile and features they were really built with (build-client.sh,
+# client-dev.yml); a release always uses the ones from release.env.
+if [[ $TAG == --dev ]]; then
+    cargo_profile=${PACKAGE_PROFILE:-$cargo_profile}
+    client_features=${PACKAGE_FEATURES:-$client_features}
+fi
 
 case $PLATFORM in
     linux-x86_64) exe=veloren-voxygen; os=linux; arch=x86_64 ;;
