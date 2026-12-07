@@ -57,7 +57,7 @@ DEPLOY_STATE = os.environ.get("VDIST_DEPLOY_STATE", "/opt/veloren/state")
 PROBE = "/opt/veloren/scripts/probe.py"
 GAME_HOST, GAME_PORT = "95.216.13.167", 14004
 AUTH_HEALTH = "https://95-216-13-167.sslip.io:14010/health"  # public name: also checks the cert
-GH_REPO = "wise-dream/veloren"
+GH_REPO = os.environ.get("VDIST_GH_REPO", "wise-dream/veloren")
 KEEP = {"stable": 5, "experimental": 3}
 DOWNLOADS_URL = "/downloads"
 MONTHS = ["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа",
@@ -389,10 +389,12 @@ def cmd_sync(args):
     with locked():
         state = load_state()
         rx = tag_re(cfg["TAG_PREFIX"])
+        gh_error = None
         try:
             gh_releases = gh_api(f"repos/{GH_REPO}/releases?per_page=50")
-        except Exception as e:  # GitHub unreachable: keep serving what we have
-            die(f"cannot list GitHub releases: {e}")
+        except Exception as e:  # GitHub unreachable: keep serving and following the server
+            gh_error, gh_releases = e, []
+            log(f"cannot list GitHub releases: {e}")
         for gh_rel in sorted(gh_releases, key=lambda r: r.get("published_at") or ""):
             tag = gh_rel["tag_name"]
             if gh_rel["draft"] or not rx.match(tag):
@@ -417,6 +419,8 @@ def cmd_sync(args):
         prune(state)
         save_state(state)
         render(state, cfg)
+    if gh_error:
+        sys.exit(1)
 
 
 def cmd_import(args):
