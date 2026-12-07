@@ -1,432 +1,1360 @@
-use super::{FILL_FRAC_ONE, FILL_FRAC_TWO, Imgs, Message, Showing};
-use crate::ui::{
-    fonts::IcedFonts as Fonts,
-    ice::{
-        Element,
-        component::neat_button,
-        style,
-        widget::{
-            AspectRatioContainer, BackgroundContainer, Image, Padding,
-            compound_graphic::{CompoundGraphic, Graphic},
+//! Views of the login screen, built from the design system
+//! (voxygen/src/ui/ice/design): a solid "earth" panel on the left with
+//! everything the player needs, the world on the right (docs/design/
+//! SCREEN_STANDARDS.md, "Login screen"; concept B in docs/design/CONCEPTS.md).
+
+use super::{
+    Focus, LoginInfo, Message, Phase, SCALE_CHOICES, States, View,
+    problem::{Problem, ProblemAction},
+};
+use crate::{
+    menu::main::{DetailedInitializationStage, project, status::Availability},
+    ui::{
+        fonts::IcedFonts as Fonts,
+        ice::{
+            Element, IcedRenderer,
+            design::{
+                self as ds, Below, ButtonKind, FieldOptions, Tone, color, icons, layout, size,
+                space, text,
+            },
+            style,
+            widget::{PixelIcon, image},
         },
     },
 };
+use client::ClientInitStage;
+use i18n::{LanguageMetadata, Localization, fluent_args};
+use iced::{Align, Column, Container, HorizontalAlignment, Length, Row, Space, Text};
+use vek::{Rgba, Vec2};
 
-use i18n::{LanguageMetadata, Localization};
-use iced::{
-    Align, Button, Column, Container, Length, Row, Scrollable, Space, Text, TextInput, button,
-    scrollable, text_input,
-};
-use vek::*;
-
-const INPUT_WIDTH: u16 = 230;
-const INPUT_TEXT_SIZE: u16 = 20;
-
-/// Login screen for the main menu
-#[derive(Default)]
-pub struct Screen {
-    quit_button: button::State,
-    // settings_button: button::State,
-    servers_button: button::State,
-    credits_button: button::State,
-    language_select_button: button::State,
-
-    error_okay_button: button::State,
-
-    pub banner: LoginBanner,
-    language_selection: LanguageSelectBanner,
+/// What the views need to know besides their widget states
+pub struct Ctx<'a> {
+    pub fonts: &'a Fonts,
+    pub i18n: &'a Localization,
+    /// Control with keyboard focus, if focus is shown
+    pub focus: Option<Focus>,
+    pub compact: bool,
+    pub time: f64,
 }
 
-impl Screen {
-    pub(super) fn view(
-        &mut self,
-        fonts: &Fonts,
-        imgs: &Imgs,
-        server_field_locked: bool,
-        server_address: &str,
-        error: Option<&str>,
-        i18n: &Localization,
-        show: &Showing,
-        selected_language_index: Option<usize>,
-        language_metadatas: &[LanguageMetadata],
-        button_style: style::button::Style,
-    ) -> Element<'_, Message> {
-        let mut buttons = Vec::new();
-        // If the server field is locked, we don't want to show the server selection
-        // list!
-        if !server_field_locked {
-            buttons.push(neat_button(
-                &mut self.servers_button,
-                i18n.get_msg("common-servers"),
-                FILL_FRAC_ONE,
-                button_style,
-                Some(Message::ShowServers),
-            ))
-        }
-        buttons.extend([
-            // neat_button(
-            //     &mut self.settings_button,
-            //     i18n.get_msg("common-settings"),
-            //     FILL_FRAC_ONE,
-            //     button_style,
-            //     None,
-            // ),
-            neat_button(
-                &mut self.language_select_button,
-                i18n.get_msg("common-languages"),
-                FILL_FRAC_ONE,
-                button_style,
-                Some(Message::OpenLanguageMenu),
-            ),
-            neat_button(
-                &mut self.credits_button,
-                i18n.get_msg("main-credits"),
-                FILL_FRAC_ONE,
-                button_style,
-                Some(Message::ShowCredits),
-            ),
-            neat_button(
-                &mut self.quit_button,
-                i18n.get_msg("common-quit"),
-                FILL_FRAC_ONE,
-                button_style,
-                Some(Message::Quit),
-            ),
-        ]);
+impl Ctx<'_> {
+    fn focused(&self, target: Focus) -> bool { self.focus == Some(target) }
 
-        let buttons = Container::new(
-            Column::with_children(buttons)
-                .width(Length::Fill)
-                .max_width(100)
-                .spacing(5),
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_y(Align::End);
+    fn t(&self, key: &str) -> String { self.i18n.get_msg(key).into_owned() }
+}
 
-        let intro_text = i18n.get_msg("main-login_process");
+/// Everything shown on the panel
+pub struct Data<'d> {
+    pub view: &'d View,
+    pub phase: &'d Phase,
+    pub login: &'d LoginInfo,
+    pub problem: Option<&'d Problem>,
+    pub statuses: &'d [Availability],
+    pub first_visit: bool,
+    pub server_locked: bool,
+    pub show_remember: bool,
+    pub saved: &'d [String],
+    pub languages: &'d [LanguageMetadata],
+    pub language: Option<usize>,
+    pub scale_choice: Option<usize>,
+    pub scale_fits: [bool; SCALE_CHOICES.len()],
+    pub fullscreen: bool,
+    pub master_volume: f32,
+    pub music_volume: f32,
+    pub client_version: &'d str,
+}
 
-        let info_window = BackgroundContainer::new(
-            CompoundGraphic::from_graphics(vec![
-                Graphic::rect(Rgba::new(0, 0, 0, 240), [500, 300], [0, 0]),
-                // Note: a way to tell it to keep the height of this one piece constant and
-                // unstreched would be nice, I suppose we could just break this out into a
-                // column and use Length::Units
-                Graphic::image(imgs.banner_gradient_bottom, [500, 50], [0, 300])
-                    .color(Rgba::new(0, 0, 0, 240)),
-            ])
-            .height(Length::Shrink),
-            Text::new(intro_text).size(fonts.cyri.scale(18)),
-        )
-        .max_width(360)
-        .padding(Padding::new().horizontal(20).top(10).bottom(60));
+/// Which server the panel talks about
+enum Target {
+    Preset(usize),
+    Custom(String),
+    Singleplayer,
+}
 
-        let left_column = Column::with_children(vec![info_window.into(), buttons.into()])
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding(27)
-            .into();
+fn target(data: &Data) -> Target {
+    if matches!(data.phase, Phase::Connecting {
+        singleplayer: true,
+        ..
+    }) {
+        return Target::Singleplayer;
+    }
+    match project::PRESETS
+        .iter()
+        .position(|p| project::preset_for(&data.login.server).is_some_and(|q| q.id == p.id))
+    {
+        Some(i) => Target::Preset(i),
+        None => Target::Custom(data.login.server.trim().to_owned()),
+    }
+}
 
-        let central_content = if let Some(error) = error {
-            Container::new(
-                Column::with_children(vec![
-                    Container::new(Text::new(error)).height(Length::Fill).into(),
-                    Container::new(neat_button(
-                        &mut self.error_okay_button,
-                        i18n.get_msg("common-okay"),
-                        FILL_FRAC_ONE,
-                        button_style,
-                        Some(Message::CloseError),
-                    ))
-                    .width(Length::Fill)
-                    .height(Length::Units(30))
-                    .center_x()
-                    .into(),
-                ])
-                .height(Length::Fill)
-                .width(Length::Fill),
-            )
-            .style(
-                style::container::Style::color_with_double_cornerless_border(
-                    (22, 18, 16, 255).into(),
-                    (11, 11, 11, 255).into(),
-                    (54, 46, 38, 255).into(),
-                ),
-            )
-            .width(Length::Units(400))
-            .height(Length::Units(180))
-            .padding(20)
-            .into()
-        } else {
-            match show {
-                Showing::Login => self.banner.view(
-                    fonts,
-                    imgs,
-                    server_field_locked,
-                    server_address,
-                    i18n,
-                    button_style,
-                ),
-                Showing::Languages => self.language_selection.view(
-                    fonts,
-                    imgs,
-                    i18n,
-                    language_metadatas,
-                    selected_language_index,
-                    button_style,
-                ),
-            }
-        };
+// ---------------------------------------------------------------------------------------------
+// Frame: panel, its stepped edge, the world
 
-        let central_column = Container::new(central_content)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .center_x()
-            .center_y();
+/// Width of the panel for a screen width (UI units)
+pub fn panel_width(screen_width: f32) -> u16 {
+    (screen_width * 0.46).clamp(420.0, layout::PANEL as f32) as u16
+}
 
-        let v_logo = Container::new(Image::new(imgs.v_logo).fix_aspect_ratio())
-            .padding(3)
-            .width(Length::Units(230));
-
-        let version_stage =
-            Text::new(common::util::VELOREN_VERSION_STAGE).size(fonts.cyri.scale(22));
-
-        let right_column = Container::new(
-            Column::with_children(vec![v_logo.into(), version_stage.into()])
-                .align_items(Align::Center),
-        )
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_x(Align::End);
-
-        Row::with_children(vec![
-            left_column,
-            central_column.into(),
-            right_column.into(),
+/// The whole screen: the panel with `content` and `footer`, and the world
+/// picture
+pub fn frame<'a>(
+    content: Element<'a, Message>,
+    footer: Element<'a, Message>,
+    bg: image::Handle,
+    bg_focus: Vec2<f32>,
+    viewport: Vec2<f32>,
+    compact: bool,
+) -> Element<'a, Message> {
+    let (pad_v, pad_h, pad_b) = if compact {
+        (space::L, space::XL + 8, space::S)
+    } else {
+        (space::XXXL, layout::PANEL_PAD, space::L)
+    };
+    // The panel's padding leaves room on the left for the surface of quiet buttons
+    // (footer, "Back"), so that their labels line up with the content; views
+    // indent the rest by `INDENT`.
+    let panel = Container::new(
+        Column::with_children(vec![
+            Container::new(content).height(Length::Fill).into(),
+            footer,
         ])
+        .height(Length::Fill),
+    )
+    .padding([pad_v, pad_h, pad_b, pad_h - space::S])
+    .width(Length::Units(panel_width(viewport.x)))
+    .height(Length::Fill)
+    .style(style::container::Style::Gradient {
+        top: color::EARTH,
+        bottom: color::SOIL,
+    });
+
+    let world = Container::new(
+        Row::with_children(vec![
+            cliff_edge(),
+            Space::new(Length::Fill, Length::Fill).into(),
+        ])
+        .height(Length::Fill),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .style(style::container::Style::Cover {
+        image: bg,
+        focus: bg_focus,
+        tint: Rgba::white(),
+    });
+
+    Row::with_children(vec![panel.into(), world.into()])
         .width(Length::Fill)
         .height(Length::Fill)
-        .spacing(10)
         .into()
-    }
 }
 
-#[derive(Default)]
-pub struct LanguageSelectBanner {
-    okay_button: button::State,
-    language_buttons: Vec<button::State>,
-
-    selection_list: scrollable::State,
-}
-
-impl LanguageSelectBanner {
-    fn view(
-        &mut self,
-        fonts: &Fonts,
-        imgs: &Imgs,
-        i18n: &Localization,
-        language_metadatas: &[LanguageMetadata],
-        selected_language_index: Option<usize>,
-        button_style: style::button::Style,
-    ) -> Element<'_, Message> {
-        // Reset button states if languages were added / removed
-        if self.language_buttons.len() != language_metadatas.len() {
-            self.language_buttons = vec![Default::default(); language_metadatas.len()];
-        }
-
-        let title = Text::new(i18n.get_msg("main-login-select_language"))
-            .size(fonts.cyri.scale(35))
-            .horizontal_alignment(iced::HorizontalAlignment::Center);
-
-        let mut list = Scrollable::new(&mut self.selection_list)
-            .spacing(8)
-            .height(Length::Fill)
-            .align_items(Align::Start);
-
-        let list_items = self
-            .language_buttons
-            .iter_mut()
-            .zip(language_metadatas)
+/// The panel ends in a stepped "cliff" of voxels instead of a straight line
+fn cliff_edge<'a>() -> Element<'a, Message> {
+    // Steps in units of 8; a fixed pattern, so the edge never jumps between frames.
+    const STEPS: [u16; 18] = [1, 2, 2, 1, 0, 1, 3, 2, 1, 1, 0, 2, 3, 2, 1, 2, 1, 0];
+    let n = STEPS.len() as f32;
+    Column::with_children(
+        STEPS
+            .iter()
             .enumerate()
-            .map(|(i, (state, lang))| {
-                let color = if Some(i) == selected_language_index {
-                    (97, 255, 18)
+            .map(|(i, &w)| {
+                let t = (i as f32 + 0.5) / n;
+                let c = Rgba::<f32>::lerp(
+                    color::EARTH.map(|e| e as f32),
+                    color::SOIL.map(|e| e as f32),
+                    t,
+                )
+                .map(|e| e.round() as u8);
+                let block: Element<'a, Message> = if w == 0 {
+                    Space::new(Length::Units(0), Length::Fill).into()
                 } else {
-                    (97, 97, 25)
+                    Container::new(Space::new(Length::Fill, Length::Fill))
+                        .width(Length::Units(w * 8))
+                        .height(Length::Fill)
+                        .style(style::container::Style::color(c))
+                        .into()
                 };
-                let button = Button::new(
-                    state,
-                    Row::with_children(vec![
-                        Space::new(Length::FillPortion(5), Length::Units(0)).into(),
-                        Text::new(lang.language_name.clone())
-                            .width(Length::FillPortion(95))
-                            .font(fonts.universal.id)
-                            .size(fonts.universal.scale(25))
-                            .vertical_alignment(iced::VerticalAlignment::Center)
-                            .into(),
-                    ]),
-                )
-                .style(
-                    style::button::Style::new(imgs.selection)
-                        .hover_image(imgs.selection_hover)
-                        .press_image(imgs.selection_press)
-                        .image_color(Rgba::new(color.0, color.1, color.2, 192)),
-                )
-                .min_height(56)
-                .on_press(Message::LanguageChanged(i));
-                Row::with_children(vec![
-                    Space::new(Length::FillPortion(3), Length::Units(0)).into(),
-                    button.width(Length::FillPortion(92)).into(),
-                    Space::new(Length::FillPortion(5), Length::Units(0)).into(),
-                ])
-            });
+                Container::new(block).height(Length::FillPortion(1)).into()
+            })
+            .collect(),
+    )
+    .width(Length::Units(24))
+    .height(Length::Fill)
+    .into()
+}
 
-        for item in list_items {
-            list = list.push(item);
-        }
+// ---------------------------------------------------------------------------------------------
+// Panel contents
 
-        let okay_button = Container::new(neat_button(
-            &mut self.okay_button,
-            i18n.get_msg("common-okay"),
-            FILL_FRAC_TWO,
-            button_style,
-            Some(Message::OpenLanguageMenu),
-        ))
-        .center_x()
-        .max_width(200);
+pub fn panel<'a>(
+    ctx: &Ctx,
+    st: &'a mut States,
+    data: &Data,
+) -> (Element<'a, Message>, Element<'a, Message>) {
+    let States {
+        name,
+        password,
+        address,
+        remember,
+        play,
+        cancel,
+        change_server,
+        notice_a,
+        notice_b,
+        settings,
+        site,
+        quit,
+        back,
+        presets,
+        saved,
+        use_address,
+        singleplayer,
+        credits,
+        lang_prev,
+        lang_next,
+        scale,
+        display,
+        master,
+        music,
+        ..
+    } = st;
 
-        let content = Column::with_children(vec![title.into(), list.into(), okay_button.into()])
-            .spacing(8)
-            .width(Length::Fill)
-            .height(Length::FillPortion(38))
-            .align_items(Align::Center);
+    let connecting = matches!(data.phase, Phase::Connecting { .. } | Phase::Trust { .. });
+    let footer = footer(ctx, settings, site, quit, data, connecting);
 
-        let selection_menu = BackgroundContainer::new(
-            CompoundGraphic::from_graphics(vec![
-                Graphic::image(imgs.banner_top, [138, 17], [0, 0]),
-                Graphic::rect(Rgba::new(0, 0, 0, 230), [130, 165], [4, 17]),
-                // TODO: use non image gradient
-                Graphic::gradient(Rgba::new(0, 0, 0, 230), Rgba::zero(), [130, 50], [4, 182]),
-            ])
-            .fix_aspect_ratio()
-            .height(Length::Fill),
-            content,
+    let content = match data.view {
+        View::Servers => servers_view(
+            ctx,
+            data,
+            back,
+            presets,
+            saved,
+            address,
+            use_address,
+            singleplayer,
+            credits,
+        ),
+        View::Settings => settings_view(
+            ctx, data, back, lang_prev, lang_next, scale, display, master, music,
+        ),
+        _ => home_view(ctx, data, HomeStates {
+            name,
+            password,
+            remember,
+            play,
+            cancel,
+            change_server,
+            notice_a,
+            notice_b,
+        }),
+    };
+    (content, footer)
+}
+
+fn footer<'a>(
+    ctx: &Ctx,
+    settings: &'a mut iced::button::State,
+    site: &'a mut iced::button::State,
+    quit: &'a mut iced::button::State,
+    data: &Data,
+    connecting: bool,
+) -> Element<'a, Message> {
+    let fonts = ctx.fonts;
+    let in_settings = matches!(data.view, View::Settings);
+    let buttons = Row::with_children(vec![
+        ds::button(
+            settings,
+            ButtonKind::Quiet,
+            &ctx.t("login-settings"),
+            Some(icons::SETTINGS),
+            fonts,
+            ctx.focused(Focus::Settings),
+            (!connecting && !in_settings).then_some(Message::ShowSettings),
         )
-        .padding(Padding::new().horizontal(5).top(15).bottom(50))
-        .max_width(350);
+        .into(),
+        ds::button(
+            site,
+            ButtonKind::Quiet,
+            &ctx.t("login-site"),
+            Some(icons::GLOBE),
+            fonts,
+            ctx.focused(Focus::Site),
+            Some(Message::OpenUrl(project::SITE)),
+        )
+        .into(),
+        Space::new(Length::Fill, Length::Shrink).into(),
+        ds::button(
+            quit,
+            ButtonKind::Quiet,
+            &ctx.t("login-quit"),
+            Some(icons::QUIT),
+            fonts,
+            ctx.focused(Focus::Quit),
+            Some(Message::Quit),
+        )
+        .into(),
+    ])
+    .spacing(space::XXS)
+    .align_items(Align::Center);
 
-        selection_menu.into()
+    if ctx.compact {
+        return buttons.into();
     }
+    Column::with_children(vec![
+        buttons.into(),
+        Container::new(version_caption(ctx, data))
+            .padding([0, space::S])
+            .into(),
+    ])
+    .spacing(space::XXS)
+    .into()
 }
 
-#[derive(Default)]
-pub struct LoginBanner {
-    pub server: text_input::State,
-
-    multiplayer_button: button::State,
-    #[cfg(feature = "singleplayer")]
-    singleplayer_button: button::State,
-
-    unlock_server_field_button: button::State,
+/// "Version 0.2.0": under the footer, or next to the title when the screen is
+/// compact
+fn version_caption(ctx: &Ctx, data: &Data) -> Text<IcedRenderer> {
+    ds::caption(
+        &ctx.i18n.get_msg_ctx(
+            "login-version",
+            &fluent_args! { "version" => data.client_version },
+        ),
+        ctx.fonts,
+    )
+    .color(color::iced(color::BONE_FAINT))
 }
 
-impl LoginBanner {
-    fn view(
-        &mut self,
-        fonts: &Fonts,
-        imgs: &Imgs,
-        server_field_locked: bool,
-        server_address: &str,
-        i18n: &Localization,
-        button_style: style::button::Style,
-    ) -> Element<'_, Message> {
-        let input_text_size = fonts.cyri.scale(INPUT_TEXT_SIZE);
+struct HomeStates<'a> {
+    name: &'a mut iced::text_input::State,
+    password: &'a mut iced::text_input::State,
+    remember: &'a mut iced::button::State,
+    play: &'a mut iced::button::State,
+    cancel: &'a mut iced::button::State,
+    change_server: &'a mut iced::button::State,
+    notice_a: &'a mut iced::button::State,
+    notice_b: &'a mut iced::button::State,
+}
 
-        let server_field: Element<Message> = if server_field_locked {
-            let unlock_style = style::button::Style::new(imgs.unlock)
-                .hover_image(imgs.unlock_hover)
-                .press_image(imgs.unlock_press);
+fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Message> {
+    let fonts = ctx.fonts;
+    let target = target(data);
+    let connecting = matches!(data.phase, Phase::Connecting { .. } | Phase::Trust { .. });
 
-            let unlock_button = Button::new(
-                &mut self.unlock_server_field_button,
-                Space::new(Length::Fill, Length::Fill),
-            )
-            .style(unlock_style)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .on_press(Message::UnlockServerField);
-
-            let container = AspectRatioContainer::new(unlock_button);
-            let container = match unlock_style.active().0 {
-                Some((img, _)) => container.ratio_of_image(img),
-                None => container,
-            };
-
+    // Title
+    let mut col: Vec<Element<'a, Message>> = Vec::new();
+    if ctx.compact {
+        // Compact: the version moves up next to the title, where the row has room
+        col.push(
             Row::with_children(vec![
-                Text::new(server_address)
-                    .size(input_text_size)
-                    .width(Length::Fill)
-                    .height(Length::Shrink)
-                    .into(),
-                container.into(),
+                ds::title("Wise Dream", fonts).width(Length::Fill).into(),
+                version_caption(ctx, data).into(),
             ])
             .align_items(Align::Center)
-            .height(Length::Fill)
-            .into()
-        } else {
-            TextInput::new(
-                &mut self.server,
-                &i18n.get_msg("main-server"),
-                server_address,
-                Message::Server,
-            )
-            .size(input_text_size)
-            .on_submit(Message::Multiplayer)
-            .into()
-        };
-
-        let banner_content = Column::with_children(vec![
-            Column::with_children(vec![
-                BackgroundContainer::new(
-                    Image::new(imgs.input_bg)
-                        .width(Length::Units(INPUT_WIDTH))
-                        .fix_aspect_ratio(),
-                    server_field,
-                )
-                .padding(Padding::new().horizontal(7).vertical(5))
-                .into(),
-            ])
-            .spacing(5)
+            .spacing(space::S)
             .into(),
-            Space::new(Length::Fill, Length::Units(8)).into(),
+        );
+    } else {
+        col.push(
             Column::with_children(vec![
-                neat_button(
-                    &mut self.multiplayer_button,
-                    i18n.get_msg("common-multiplayer"),
-                    FILL_FRAC_TWO,
-                    button_style,
-                    Some(Message::Multiplayer),
-                ),
-                #[cfg(feature = "singleplayer")]
-                neat_button(
-                    &mut self.singleplayer_button,
-                    i18n.get_msg("common-singleplayer"),
-                    FILL_FRAC_TWO,
-                    button_style,
-                    Some(Message::Singleplayer),
-                ),
+                ds::display("Wise Dream", fonts).into(),
+                Text::new(ctx.t("login-tagline"))
+                    .font(fonts.ui_text.id)
+                    .size(fonts.ui_text.scale(text::LEAD))
+                    .color(color::iced(color::BONE_DIM))
+                    .into(),
             ])
-            .max_width(170)
-            .height(Length::Units(200))
-            .spacing(8)
+            .spacing(space::XXS)
+            .into(),
+        );
+    }
+    // Layout: title and server at the top, the form (or the progress) at the
+    // bottom. Whatever arrives later (status notices, problems) goes into the
+    // flexible middle, so nothing that is already on the screen moves
+    // (docs/design/SCREEN_STANDARDS.md, "Asynchronous data").
+    col.push(
+        Space::new(
+            Length::Shrink,
+            Length::Units(if ctx.compact { space::M } else { space::XL }),
+        )
+        .into(),
+    );
+
+    // Server: status, name, description
+    col.push(server_block(
+        ctx,
+        data,
+        &target,
+        st.change_server,
+        connecting,
+    ));
+    col.push(
+        Space::new(
+            Length::Shrink,
+            Length::Units(if ctx.compact { space::M } else { space::L }),
+        )
+        .into(),
+    );
+
+    if connecting {
+        col.push(Space::new(Length::Shrink, Length::Fill).into());
+        col.push(progress_block(ctx, data, st.cancel));
+        return indent(Column::with_children(col).height(Length::Fill));
+    }
+
+    // What went wrong or needs attention
+    let preset = matches!(target, Target::Preset(_));
+    let field_error = match data.problem {
+        Some(Problem::Field(e)) => Some(e),
+        _ => None,
+    };
+    if let Some(problem) = data.problem.filter(|p| !matches!(p, Problem::Field(_))) {
+        let (title, body) = problem.text(ctx.i18n, data.client_version);
+        let mut states = [Some(st.notice_a), Some(st.notice_b)].into_iter();
+        let actions = problem
+            .actions()
+            .iter()
+            .enumerate()
+            .filter_map(|(i, action)| {
+                let state = states.next().flatten()?;
+                Some(ds::notice_action(
+                    state,
+                    &ctx.t(action.label_key()),
+                    match action {
+                        ProblemAction::Retry => icons::RETRY,
+                        ProblemAction::Download => icons::DOWNLOAD,
+                        ProblemAction::ChangeServer => icons::SERVER,
+                    },
+                    fonts,
+                    ctx.focused(if i == 0 {
+                        Focus::NoticeA
+                    } else {
+                        Focus::NoticeB
+                    }),
+                    Message::ProblemAction(*action),
+                ))
+            })
+            .collect();
+        col.push(ds::notice(
+            problem.tone(),
+            &title,
+            body.as_deref(),
+            actions,
+            fonts,
+            ctx.compact,
+        ));
+        col.push(
+            Space::new(
+                Length::Shrink,
+                Length::Units(if ctx.compact { space::S } else { space::L }),
+            )
+            .into(),
+        );
+    } else if let Some(Availability::Known(status)) = preset_status(data, &target)
+        && status.online
+        && status.same_build_as_client() == Some(false)
+        && let Some(server_version) = status.version()
+    {
+        let body = ctx
+            .i18n
+            .get_msg_ctx("login-version-differs-body", &fluent_args! {
+                "server" => server_version,
+                "client" => data.client_version,
+            })
+            .into_owned();
+        let action = ds::notice_action(
+            st.notice_a,
+            &ctx.t("login-problem-download"),
+            icons::DOWNLOAD,
+            fonts,
+            ctx.focused(Focus::NoticeA),
+            Message::OpenUrl(project::DOWNLOAD),
+        );
+        col.push(ds::notice(
+            Tone::Warning,
+            &ctx.t("login-version-differs-title"),
+            (!ctx.compact).then_some(body.as_str()),
+            vec![action],
+            fonts,
+            ctx.compact,
+        ));
+        col.push(Space::new(Length::Shrink, Length::Units(space::L)).into());
+    } else if data.first_visit && !ctx.compact {
+        col.push(ds::body_dim(&ctx.t("login-first-visit"), fonts).into());
+        col.push(Space::new(Length::Shrink, Length::Units(space::L)).into());
+    }
+    col.push(Space::new(Length::Shrink, Length::Fill).into());
+
+    // Form
+    let name_below = match field_error.filter(|e| e.is_name()) {
+        Some(e) => Some((true, e.text(ctx.i18n))),
+        None if ctx.compact => None,
+        None => Some((
+            false,
+            ctx.t(if preset {
+                "login-name-hint"
+            } else {
+                "login-name-hint-other"
+            }),
+        )),
+    };
+    let name = ds::text_field(
+        st.name,
+        "",
+        &data.login.username,
+        Message::Username,
+        fonts,
+        FieldOptions {
+            invalid: field_error.is_some_and(|e| e.is_name()),
+            on_submit: Some(Message::NameSubmitted),
+            ..Default::default()
+        },
+    );
+    col.push(ds::labeled(
+        &ctx.t("login-name"),
+        name,
+        below(&name_below),
+        fonts,
+    ));
+    col.push(
+        Space::new(
+            Length::Shrink,
+            Length::Units(if ctx.compact { space::S } else { space::M }),
+        )
+        .into(),
+    );
+
+    let password_below = match field_error.filter(|e| !e.is_name()) {
+        Some(e) => Some((true, e.text(ctx.i18n))),
+        None if ctx.compact => None,
+        None => Some((
+            false,
+            ctx.t(if preset {
+                "login-password-hint"
+            } else {
+                "login-password-hint-other"
+            }),
+        )),
+    };
+    let password = ds::text_field(
+        st.password,
+        "",
+        &data.login.password,
+        Message::Password,
+        fonts,
+        FieldOptions {
+            password: true,
+            invalid: field_error.is_some_and(|e| !e.is_name()),
+            on_submit: Some(Message::Play),
+        },
+    );
+    // "Remember" sits on the password's label row: it is about the password and
+    // costs no row
+    let remember = data.show_remember.then(|| {
+        ds::checkbox(
+            st.remember,
+            data.login.use_secure_service,
+            &ctx.t("login-remember"),
+            fonts,
+            ctx.focused(Focus::Remember),
+            Some(Message::Remember(!data.login.use_secure_service)),
+        )
+    });
+    col.push(ds::labeled_with(
+        &ctx.t(if preset {
+            "login-password"
+        } else {
+            "login-password-other"
+        }),
+        remember,
+        password,
+        below(&password_below),
+        fonts,
+    ));
+
+    col.push(
+        Space::new(
+            Length::Shrink,
+            Length::Units(if ctx.compact { space::M } else { space::L }),
+        )
+        .into(),
+    );
+    let play = ds::wide_button(
+        st.play,
+        ButtonKind::Primary,
+        &ctx.t("login-play"),
+        None,
+        fonts,
+        ctx.focused(Focus::Play),
+        Some(Message::Play),
+    );
+    col.push(
+        if ctx.compact {
+            play.height(Length::Units(size::CONTROL + space::XXS))
+        } else {
+            play
+        }
+        .into(),
+    );
+
+    indent(Column::with_children(col).height(Length::Fill))
+}
+
+/// Content of a view, lined up with the labels of quiet buttons
+const INDENT: u16 = space::S;
+
+fn indent<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    Container::new(content)
+        .padding([0, 0, 0, INDENT])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+}
+
+/// A hint (`false`) or an error (`true`) under a field
+fn below(text: &Option<(bool, String)>) -> Below<'_> {
+    match text {
+        Some((true, t)) => Below::Error(t),
+        Some((false, t)) => Below::Hint(t),
+        None => Below::Nothing,
+    }
+}
+
+fn preset_status<'d>(data: &'d Data, target: &Target) -> Option<&'d Availability> {
+    match target {
+        Target::Preset(i) => data.statuses.get(*i),
+        _ => None,
+    }
+}
+
+fn status_line<'a>(ctx: &Ctx, availability: &Availability) -> Element<'a, Message> {
+    let (tone, key, pulse) = match availability {
+        Availability::Checking => (
+            Tone::Neutral,
+            "login-status-checking",
+            Some((ctx.time * 3.0).sin() as f32 * 0.5 + 0.5),
+        ),
+        Availability::Known(s) if !s.online => (Tone::Error, "login-status-offline", None),
+        Availability::Known(s) if s.auth_online == Some(false) => {
+            (Tone::Warning, "login-status-auth-offline", None)
+        },
+        Availability::Known(_) => (Tone::Success, "login-status-online", None),
+        Availability::Unknown => (Tone::Neutral, "login-status-unknown", None),
+    };
+    ds::status(tone, &ctx.t(key), ctx.fonts, pulse)
+}
+
+fn server_block<'a>(
+    ctx: &Ctx,
+    data: &Data,
+    target: &Target,
+    change_server: &'a mut iced::button::State,
+    connecting: bool,
+) -> Element<'a, Message> {
+    let fonts = ctx.fonts;
+    let (name, description) = match target {
+        Target::Preset(i) => {
+            let id = project::PRESETS[*i].id;
+            (
+                ctx.t(&format!("login-server-{id}-name")),
+                ctx.t(&format!("login-server-{id}-description")),
+            )
+        },
+        Target::Custom(address) => (ctx.t("login-server-custom-name"), address.clone()),
+        Target::Singleplayer => (
+            ctx.t("login-server-singleplayer-name"),
+            ctx.t("login-server-singleplayer-description"),
+        ),
+    };
+
+    let mut col: Vec<Element<'a, Message>> = Vec::new();
+    // The status line keeps its height whatever it says, so nothing moves when it
+    // arrives.
+    let status: Element<'a, Message> = match preset_status(data, target) {
+        Some(availability) => status_line(ctx, availability),
+        None => Space::new(Length::Shrink, Length::Shrink).into(),
+    };
+    col.push(
+        Container::new(status)
+            .height(Length::Units(24))
+            .center_y()
+            .into(),
+    );
+
+    let mut heading = vec![ds::heading(&name, fonts).width(Length::Fill).into()];
+    if !data.server_locked {
+        heading.push(
+            ds::link_button(
+                change_server,
+                &ctx.t("login-change-server"),
+                fonts,
+                ctx.focused(Focus::ChangeServer),
+                (!connecting).then_some(Message::ShowServers),
+            )
+            .into(),
+        );
+    }
+    col.push(
+        Row::with_children(heading)
+            .align_items(Align::Center)
+            .spacing(space::S)
+            .into(),
+    );
+    // Compact: name and status are enough to know where you are going
+    if !ctx.compact {
+        col.push(ds::body_dim(&description, fonts).into());
+    }
+    Column::with_children(col).spacing(space::XXS).into()
+}
+
+fn progress_block<'a>(
+    ctx: &Ctx,
+    data: &Data,
+    cancel: &'a mut iced::button::State,
+) -> Element<'a, Message> {
+    let fonts = ctx.fonts;
+    let (stage, retry) = match data.phase {
+        Phase::Connecting { stage, retry, .. } => (Some(stage), *retry),
+        _ => (None, None),
+    };
+    let (stage_text, fraction) = stage_text(ctx, stage, retry);
+
+    let mut col: Vec<Element<'a, Message>> = Vec::new();
+    if !matches!(target(data), Target::Singleplayer) && !data.login.username.is_empty() {
+        col.push(
+            ds::label(
+                &ctx.i18n.get_msg_ctx("login-playing-as", &fluent_args! {
+                    "name" => data.login.username.trim()
+                }),
+                fonts,
+            )
+            .into(),
+        );
+    }
+    col.push(
+        Row::with_children(vec![
+            ds::loader(ctx.time, color::SUN),
+            ds::body(&stage_text, fonts).width(Length::Fill).into(),
+        ])
+        .spacing(space::M)
+        .align_items(Align::Center)
+        .into(),
+    );
+    // A bar only where the amount of work is known; it keeps its place otherwise.
+    col.push(match fraction {
+        Some(f) => ds::progress(f),
+        None => Space::new(Length::Fill, Length::Units(8)).into(),
+    });
+    col.push(Space::new(Length::Shrink, Length::Units(space::S)).into());
+    col.push(
+        ds::button(
+            cancel,
+            ButtonKind::Secondary,
+            &ctx.t("login-cancel"),
+            Some(icons::ERROR),
+            fonts,
+            ctx.focused(Focus::Cancel),
+            Some(Message::CancelConnect),
+        )
+        .into(),
+    );
+    Column::with_children(col)
+        .spacing(space::S)
+        .width(Length::Fill)
+        .into()
+}
+
+fn stage_text(
+    ctx: &Ctx,
+    stage: Option<&DetailedInitializationStage>,
+    retry: Option<(u32, u32)>,
+) -> (String, Option<f32>) {
+    if let Some((attempt, total)) = retry
+        && matches!(
+            stage,
+            None | Some(DetailedInitializationStage::StartingMultiplayer)
+                | Some(DetailedInitializationStage::Client(
+                    ClientInitStage::ConnectionEstablish
+                ))
+        )
+    {
+        return (
+            ctx.i18n
+                .get_msg_ctx("login-stage-retry", &fluent_args! {
+                    "attempt" => attempt,
+                    "total" => total,
+                })
+                .into_owned(),
+            None,
+        );
+    }
+    use DetailedInitializationStage as D;
+    match stage {
+        None | Some(D::StartingMultiplayer) => (ctx.t("login-stage-connecting"), None),
+        #[cfg(feature = "singleplayer")]
+        Some(D::Singleplayer) => (ctx.t("login-stage-singleplayer"), None),
+        #[cfg(feature = "singleplayer")]
+        Some(D::SingleplayerServer(stage)) => singleplayer_stage(ctx, stage),
+        Some(D::Client(stage)) => (
+            ctx.t(match stage {
+                ClientInitStage::ConnectionEstablish => "login-stage-connecting",
+                ClientInitStage::WatingForServerVersion
+                | ClientInitStage::ServerVersionArrived(_) => "login-stage-version",
+                ClientInitStage::Authentication => "login-stage-auth",
+                ClientInitStage::LoadingInitData => "login-stage-loading",
+                ClientInitStage::StartingClient => "login-stage-starting",
+                ClientInitStage::RequestingPlugins => "login-stage-plugins",
+            }),
+            None,
+        ),
+        Some(D::CreatingRenderPipeline(done, total)) => (
+            ctx.i18n
+                .get_msg_ctx("login-stage-graphics", &fluent_args! {
+                    "done" => *done,
+                    "total" => *total,
+                })
+                .into_owned(),
+            Some(*done as f32 / (*total).max(1) as f32),
+        ),
+    }
+}
+
+#[cfg(feature = "singleplayer")]
+fn singleplayer_stage(ctx: &Ctx, stage: &server::ServerInitStage) -> (String, Option<f32>) {
+    use server::{ServerInitStage, WorldCivStage, WorldGenerateStage, WorldSimStage};
+    let percent = |f: f32| {
+        (
+            ctx.i18n
+                .get_msg_ctx("login-stage-singleplayer-generating", &fluent_args! {
+                    "percent" => (f * 100.0).round() as u32
+                })
+                .into_owned(),
+            Some(f),
+        )
+    };
+    match stage {
+        ServerInitStage::WorldGen(WorldGenerateStage::WorldSimGenerate(
+            WorldSimStage::Erosion { progress, .. },
+        )) => percent((*progress as f32 / 100.0).clamp(0.0, 1.0) * 0.8),
+        ServerInitStage::WorldGen(WorldGenerateStage::WorldCivGenerate(
+            WorldCivStage::CivCreation(generated, total),
+        )) => percent(0.8 + 0.1 * *generated as f32 / (*total).max(1) as f32),
+        ServerInitStage::WorldGen(WorldGenerateStage::WorldCivGenerate(
+            WorldCivStage::SiteGeneration,
+        )) => percent(0.9),
+        _ => (ctx.t("login-stage-singleplayer"), None),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Server selection
+
+#[expect(clippy::too_many_arguments)]
+fn servers_view<'a>(
+    ctx: &Ctx,
+    data: &Data,
+    back: &'a mut iced::button::State,
+    presets: &'a mut [iced::button::State; 2],
+    saved: &'a mut Vec<(iced::button::State, iced::button::State)>,
+    address: &'a mut iced::text_input::State,
+    use_address: &'a mut iced::button::State,
+    #[cfg_attr(not(feature = "singleplayer"), expect(unused_variables))]
+    singleplayer: &'a mut iced::button::State,
+    credits: &'a mut iced::button::State,
+) -> Element<'a, Message> {
+    let fonts = ctx.fonts;
+    let gap = if ctx.compact { space::M } else { space::L };
+    let header = sub_header(ctx, back, "login-servers-title");
+    let mut col: Vec<Element<'a, Message>> =
+        vec![Space::new(Length::Shrink, Length::Units(gap)).into()];
+
+    // Presets
+    let current = target(data);
+    let mut preset_rows = Vec::new();
+    for (i, state) in presets.iter_mut().enumerate() {
+        let preset = project::PRESETS[i];
+        let selected = matches!(current, Target::Preset(j) if j == i);
+        let mut lines: Vec<Element<'a, Message>> = vec![
+            Row::with_children(vec![
+                Text::new(ctx.t(&format!("login-server-{}-name", preset.id)))
+                    .font(fonts.ui_text_bold.id)
+                    .size(fonts.ui_text_bold.scale(text::BODY))
+                    .width(Length::Fill)
+                    .into(),
+                match data.statuses.get(i) {
+                    Some(a) => status_line(ctx, a),
+                    None => Space::new(Length::Shrink, Length::Shrink).into(),
+                },
+            ])
+            .align_items(Align::Center)
+            .spacing(space::S)
+            .into(),
+        ];
+        if !ctx.compact {
+            lines.push(
+                ds::caption(
+                    &ctx.t(&format!("login-server-{}-description", preset.id)),
+                    fonts,
+                )
+                .into(),
+            );
+        }
+        preset_rows.push(
+            ds::choice_button(
+                state,
+                Column::with_children(lines).spacing(space::XXS).into(),
+                selected,
+                ctx.focused(Focus::Preset(i)),
+                Some(Message::SelectServer(preset.address.to_owned())),
+            )
+            .width(Length::Fill)
+            .into(),
+        );
+    }
+    col.push(Column::with_children(preset_rows).spacing(space::XS).into());
+
+    // Saved addresses
+    let shown = data.saved.len().min(if ctx.compact { 1 } else { 3 });
+    let first = data.saved.len() - shown;
+    if shown > 0 {
+        col.push(Space::new(Length::Shrink, Length::Units(gap)).into());
+        col.push(ds::label(&ctx.t("login-servers-saved"), fonts).into());
+        let mut rows = Vec::new();
+        for (k, (select, delete)) in saved.iter_mut().enumerate().skip(first).take(shown) {
+            let addr = &data.saved[k];
+            let selected = matches!(&current, Target::Custom(a) if a == addr.trim());
+            rows.push(
+                Row::with_children(vec![
+                    ds::choice_button(
+                        select,
+                        ds::body(addr, fonts).into(),
+                        selected,
+                        ctx.focused(Focus::Saved(k)),
+                        Some(Message::SelectServer(addr.clone())),
+                    )
+                    .width(Length::Fill)
+                    .into(),
+                    ds::button(
+                        delete,
+                        ButtonKind::Quiet,
+                        &ctx.t("login-servers-delete"),
+                        None,
+                        fonts,
+                        ctx.focused(Focus::DeleteSaved(k)),
+                        Some(Message::DeleteServer(k)),
+                    )
+                    .into(),
+                ])
+                .spacing(space::XS)
+                .align_items(Align::Center)
+                .into(),
+            );
+        }
+        col.push(Column::with_children(rows).spacing(space::XS).into());
+    }
+
+    // Any address
+    col.push(Space::new(Length::Shrink, Length::Units(gap)).into());
+    let field = ds::text_field(
+        address,
+        "",
+        &data.login.server_draft,
+        Message::Address,
+        fonts,
+        FieldOptions {
+            on_submit: Some(Message::UseAddress),
+            ..Default::default()
+        },
+    );
+    let hint = (!ctx.compact).then(|| (false, ctx.t("login-servers-address-hint")));
+    col.push(ds::labeled(
+        &ctx.t("login-servers-address"),
+        field,
+        below(&hint),
+        fonts,
+    ));
+    col.push(Space::new(Length::Shrink, Length::Units(space::S)).into());
+    col.push(
+        ds::button(
+            use_address,
+            ButtonKind::Secondary,
+            &ctx.t("login-servers-use"),
+            None,
+            fonts,
+            ctx.focused(Focus::UseAddress),
+            (!data.login.server_draft.trim().is_empty()).then_some(Message::UseAddress),
+        )
+        .into(),
+    );
+
+    col.push(Space::new(Length::Shrink, Length::Fill).into());
+    let mut more: Vec<Element<'a, Message>> = Vec::new();
+    #[cfg(feature = "singleplayer")]
+    more.push(
+        ds::button(
+            singleplayer,
+            ButtonKind::Secondary,
+            &ctx.t("login-servers-singleplayer"),
+            None,
+            fonts,
+            ctx.focused(Focus::Singleplayer),
+            Some(Message::Singleplayer),
+        )
+        .into(),
+    );
+    more.push(
+        ds::button(
+            credits,
+            ButtonKind::Quiet,
+            &ctx.t("login-servers-credits"),
+            None,
+            fonts,
+            ctx.focused(Focus::Credits),
+            Some(Message::ShowCredits),
+        )
+        .into(),
+    );
+    col.push(
+        Row::with_children(more)
+            .spacing(space::S)
+            .align_items(Align::Center)
+            .into(),
+    );
+    col.push(Space::new(Length::Shrink, Length::Units(space::M)).into());
+
+    Column::with_children(vec![
+        header,
+        indent(Column::with_children(col).height(Length::Fill)),
+    ])
+    .height(Length::Fill)
+    .into()
+}
+
+/// "Back" and the title of a sub-view
+fn sub_header<'a>(
+    ctx: &Ctx,
+    back: &'a mut iced::button::State,
+    title_key: &str,
+) -> Element<'a, Message> {
+    Column::with_children(vec![
+        Container::new(ds::button(
+            back,
+            ButtonKind::Quiet,
+            &ctx.t("login-back"),
+            Some(icons::BACK),
+            ctx.fonts,
+            ctx.focused(Focus::Back),
+            Some(Message::Back),
+        ))
+        .padding([0, 0, 0, 0])
+        .into(),
+        Container::new(ds::title(&ctx.t(title_key), ctx.fonts))
+            .padding([0, 0, 0, INDENT])
+            .into(),
+    ])
+    .spacing(if ctx.compact { space::XS } else { space::M })
+    .into()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Settings
+
+#[expect(clippy::too_many_arguments)]
+fn settings_view<'a>(
+    ctx: &Ctx,
+    data: &Data,
+    back: &'a mut iced::button::State,
+    lang_prev: &'a mut iced::button::State,
+    lang_next: &'a mut iced::button::State,
+    scale: &'a mut [iced::button::State; SCALE_CHOICES.len()],
+    display: &'a mut [iced::button::State; 2],
+    master: &'a mut [iced::button::State; 2],
+    music: &'a mut [iced::button::State; 2],
+) -> Element<'a, Message> {
+    let fonts = ctx.fonts;
+    let gap = Length::Units(if ctx.compact { space::M } else { space::L });
+    let mut col: Vec<Element<'a, Message>> = vec![sub_header(ctx, back, "login-settings-title")];
+    let inner = |content: Vec<Element<'a, Message>>| -> Element<'a, Message> {
+        Container::new(Column::with_children(content).spacing(space::XS))
+            .padding([0, 0, 0, INDENT])
+            .into()
+    };
+
+    // Language
+    let language = data
+        .language
+        .and_then(|i| data.languages.get(i))
+        .map_or_else(String::new, |l| l.language_name.clone());
+    col.push(Space::new(Length::Shrink, gap).into());
+    col.push(inner(vec![
+        ds::label(&ctx.t("login-settings-language"), fonts).into(),
+        stepper(
+            ctx,
+            lang_prev,
+            lang_next,
+            &language,
+            Focus::LangPrev,
+            Focus::LangNext,
+            Message::Language(-1),
+            Message::Language(1),
+            icons::CHEVRON_LEFT,
+            icons::CHEVRON,
+        ),
+    ]));
+
+    // Interface size
+    col.push(Space::new(Length::Shrink, gap).into());
+    let choices = scale
+        .iter_mut()
+        .enumerate()
+        .map(|(i, state)| {
+            let label = match SCALE_CHOICES[i] {
+                None => ctx.t("login-settings-scale-auto"),
+                Some(f) => format!("{}%", (f * 100.0).round()),
+            };
+            ds::choice_button(
+                state,
+                Container::new(ds::body(&label, fonts))
+                    .width(Length::Fill)
+                    .center_x()
+                    .into(),
+                data.scale_choice == Some(i),
+                ctx.focused(Focus::Scale(i)),
+                data.scale_fits[i].then_some(Message::UiScale(i)),
+            )
+            .width(Length::Fill)
+            .into()
+        })
+        .collect();
+    let mut size_col = vec![
+        ds::label(&ctx.t("login-settings-scale"), fonts).into(),
+        Row::with_children(choices).spacing(space::XS).into(),
+    ];
+    if !ctx.compact {
+        size_col.push(
+            ds::caption(
+                &ctx.t(if data.scale_fits.iter().all(|f| *f) {
+                    "login-settings-scale-hint"
+                } else {
+                    "login-settings-scale-too-big"
+                }),
+                fonts,
+            )
+            .into(),
+        );
+    }
+    col.push(inner(size_col));
+
+    // Display
+    col.push(Space::new(Length::Shrink, gap).into());
+    let [windowed, fullscreen] = display;
+    col.push(inner(vec![
+        ds::label(&ctx.t("login-settings-display"), fonts).into(),
+        Row::with_children(vec![
+            ds::choice_button(
+                windowed,
+                Container::new(ds::body(&ctx.t("login-settings-windowed"), fonts))
+                    .width(Length::Fill)
+                    .center_x()
+                    .into(),
+                !data.fullscreen,
+                ctx.focused(Focus::Display(0)),
+                Some(Message::Fullscreen(false)),
+            )
+            .width(Length::Fill)
+            .into(),
+            ds::choice_button(
+                fullscreen,
+                Container::new(ds::body(&ctx.t("login-settings-fullscreen"), fonts))
+                    .width(Length::Fill)
+                    .center_x()
+                    .into(),
+                data.fullscreen,
+                ctx.focused(Focus::Display(1)),
+                Some(Message::Fullscreen(true)),
+            )
+            .width(Length::Fill)
             .into(),
         ])
-        .width(Length::Fill)
-        .align_items(Align::Center);
+        .spacing(space::XS)
+        .into(),
+    ]));
 
-        Container::new(banner_content)
-            .height(Length::Fill)
-            .center_y()
-            .into()
+    // Volume
+    col.push(Space::new(Length::Shrink, gap).into());
+    let [master_down, master_up] = master;
+    let [music_down, music_up] = music;
+    col.push(inner(vec![
+        volume_row(
+            ctx,
+            "login-settings-master",
+            data.master_volume,
+            master_down,
+            master_up,
+            false,
+        ),
+        volume_row(
+            ctx,
+            "login-settings-music",
+            data.music_volume,
+            music_down,
+            music_up,
+            true,
+        ),
+    ]));
+
+    col.push(Space::new(Length::Shrink, Length::Fill).into());
+    if !ctx.compact {
+        col.push(
+            Container::new(ds::caption(&ctx.t("login-settings-more"), fonts))
+                .padding([0, 0, space::M, INDENT])
+                .into(),
+        );
     }
+    Column::with_children(col).height(Length::Fill).into()
+}
+
+/// A value with buttons to step through its options
+#[expect(clippy::too_many_arguments)]
+fn stepper<'a>(
+    ctx: &Ctx,
+    prev: &'a mut iced::button::State,
+    next: &'a mut iced::button::State,
+    value: &str,
+    prev_focus: Focus,
+    next_focus: Focus,
+    prev_msg: Message,
+    next_msg: Message,
+    prev_icon: ds::IconData,
+    next_icon: ds::IconData,
+) -> Element<'a, Message> {
+    let fonts = ctx.fonts;
+    let arrow = |state, icon, focus, msg| -> Element<'a, Message> {
+        ds::icon_button(state, icon, ctx.focused(focus), Some(msg)).into()
+    };
+    Container::new(
+        Row::with_children(vec![
+            arrow(prev, prev_icon, prev_focus, prev_msg),
+            Text::new(value)
+                .font(fonts.ui_text.id)
+                .size(fonts.ui_text.scale(text::LEAD))
+                .color(color::iced(color::BONE))
+                .width(Length::Fill)
+                .horizontal_alignment(HorizontalAlignment::Center)
+                .into(),
+            arrow(next, next_icon, next_focus, next_msg),
+        ])
+        .align_items(Align::Center)
+        .spacing(space::XS),
+    )
+    .style(style::container::Style::block(
+        style::container::Block::fill(color::SOIL)
+            .border(color::LINE, size::BORDER)
+            .notch(size::NOTCH),
+    ))
+    .padding(space::XXS)
+    .width(Length::Fill)
+    .height(Length::Units(size::CONTROL))
+    .center_y()
+    .into()
+}
+
+fn volume_row<'a>(
+    ctx: &Ctx,
+    label_key: &str,
+    volume: f32,
+    down: &'a mut iced::button::State,
+    up: &'a mut iced::button::State,
+    music: bool,
+) -> Element<'a, Message> {
+    let fonts = ctx.fonts;
+    let percent = (volume * 100.0).round() as i32;
+    let (down_focus, up_focus) = if music {
+        (Focus::Music(0), Focus::Music(1))
+    } else {
+        (Focus::Master(0), Focus::Master(1))
+    };
+    Row::with_children(vec![
+        ds::label(&ctx.t(label_key), fonts)
+            .color(color::iced(color::BONE))
+            .width(Length::Fill)
+            .into(),
+        ds::icon_button(
+            down,
+            icons::MINUS,
+            ctx.focused(down_focus),
+            (percent > 0).then_some(Message::Volume { music, delta: -1 }),
+        )
+        .into(),
+        Text::new(format!("{percent}%"))
+            .font(fonts.ui_text_bold.id)
+            .size(fonts.ui_text_bold.scale(text::BODY))
+            .color(color::iced(color::BONE))
+            .width(Length::Units(64))
+            .horizontal_alignment(HorizontalAlignment::Center)
+            .into(),
+        ds::icon_button(
+            up,
+            icons::PLUS,
+            ctx.focused(up_focus),
+            (percent < 100).then_some(Message::Volume { music, delta: 1 }),
+        )
+        .into(),
+    ])
+    .align_items(Align::Center)
+    .spacing(space::XS)
+    .into()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Dialog
+
+pub fn trust_dialog<'a>(
+    ctx: &Ctx,
+    auth_server: &str,
+    cancel: &'a mut iced::button::State,
+    accept: &'a mut iced::button::State,
+) -> Element<'a, Message> {
+    let fonts = ctx.fonts;
+    let host = auth_server
+        .trim_start_matches("https://")
+        .trim_start_matches("http://")
+        .to_owned();
+    let body = ctx
+        .i18n
+        .get_msg_ctx("login-trust-body", &fluent_args! { "auth" => host })
+        .into_owned();
+    ds::scrim(ds::dialog(
+        &ctx.t("login-trust-title"),
+        Row::with_children(vec![
+            PixelIcon::new(icons::WARNING, size::ICON_L)
+                .color(color::SUN)
+                .into(),
+            ds::body(&body, fonts).width(Length::Fill).into(),
+        ])
+        .spacing(space::M)
+        .into(),
+        vec![
+            ds::button(
+                cancel,
+                ButtonKind::Secondary,
+                &ctx.t("login-cancel"),
+                None,
+                fonts,
+                ctx.focused(Focus::TrustCancel),
+                Some(Message::TrustDecline),
+            )
+            .into(),
+            ds::button(
+                accept,
+                ButtonKind::Confirm,
+                &ctx.t("login-trust-accept"),
+                None,
+                fonts,
+                ctx.focused(Focus::TrustAccept),
+                Some(Message::TrustAccept),
+            )
+            .into(),
+        ],
+        fonts,
+    ))
 }

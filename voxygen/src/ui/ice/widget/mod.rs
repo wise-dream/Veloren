@@ -5,6 +5,7 @@ pub mod fill_text;
 pub mod image;
 pub mod mouse_detector;
 pub mod overlay;
+pub mod pixel_icon;
 pub mod stack;
 pub mod tooltip;
 
@@ -15,5 +16,6 @@ pub use self::{
     image::Image,
     mouse_detector::MouseDetector,
     overlay::Overlay,
+    pixel_icon::PixelIcon,
     tooltip::{Tooltip, TooltipManager},
 };

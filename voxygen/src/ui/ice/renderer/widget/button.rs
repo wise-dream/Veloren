@@ -40,7 +40,22 @@ impl button::Renderer for IcedRenderer {
             &bounds,
         );
 
-        let primitive = if let Some((handle, color)) = maybe_image {
+        let block = style.block_for(is_disabled, is_mouse_over, is_pressed);
+        let primitive = if let Some(block) = block {
+            let mut primitives = Vec::with_capacity(8);
+            if let Some(ring) = style.focus() {
+                primitives.push(super::super::block::focus_outline(
+                    bounds,
+                    block.notch,
+                    ring.color,
+                    ring.width,
+                    ring.gap,
+                ));
+            }
+            primitives.extend(super::super::block::block_primitives(bounds, &block));
+            primitives.push(content);
+            Primitive::Group { primitives }
+        } else if let Some((handle, color)) = maybe_image {
             let background = Primitive::Image {
                 handle: (handle, Rotation::None),
                 bounds,

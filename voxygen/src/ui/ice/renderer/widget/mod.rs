@@ -8,6 +8,7 @@ mod container;
 mod image;
 mod mouse_detector;
 mod overlay;
+mod pixel_icon;
 mod row;
 mod scrollable;
 mod slider;

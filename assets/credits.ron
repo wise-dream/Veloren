@@ -545,6 +545,15 @@
             modifications: "Added additional characters.",
             notes: "Derived from HaxrCorp 4089 Cyrillic AltGr",
         ), (
+            name: "Alegreya",
+            authors: ["The Alegreya Project Authors (Juan Pablo del Peral, Huerta Tipográfica)"],
+            asset_path: "voxygen/font/Alegreya-Regular.ttf",
+            // Static Regular (400) and Bold (700) instances of the variable font from
+            // https://github.com/google/fonts/tree/main/ofl/alegreya; license text included.
+            license: "OFL",
+            license_link: "https://scripts.sil.org/OFL",
+            modifications: "Static Regular and Bold instances cut from the variable font.",
+        ), (
             name: "Metamorphous",
             authors: ["Sorkin Type Co"],
             asset_path: "voxygen/font/Metamorphous-Regular.ttf",

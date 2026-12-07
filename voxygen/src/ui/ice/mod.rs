@@ -1,6 +1,7 @@
 //    tooltip_manager: TooltipManager,
 mod cache;
 pub mod component;
+pub mod design;
 mod renderer;
 pub mod widget;
 mod winit;
@@ -64,6 +65,14 @@ impl IcedUi {
             scale,
             scale_changed: false,
         })
+    }
+
+    /// Size of the window in pixels
+    pub fn physical_resolution(&self) -> Vec2<u32> { self.scale.physical_resolution() }
+
+    /// Size of the screen in UI units (what layouts work with)
+    pub fn scaled_resolution(&self) -> Vec2<f32> {
+        self.scale.scaled_resolution().map(|e| e as f32)
     }
 
     /// Add a new font that is referncable via the returned Id

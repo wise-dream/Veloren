@@ -1,3 +1,4 @@
+pub(crate) mod block;
 mod defaults;
 mod primitive;
 pub mod style;
@@ -597,7 +598,6 @@ impl IcedRenderer {
                     UiMode::Geometry,
                 ));
             },
-
             Primitive::Rectangle {
                 bounds,
                 linear_color,

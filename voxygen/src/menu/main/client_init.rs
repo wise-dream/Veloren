@@ -16,6 +16,12 @@ use std::{
 use tokio::runtime;
 use tracing::{trace, warn};
 
+/// Connection attempts when the server refuses the connection
+const ATTEMPTS: u32 = 3;
+const RETRY_DELAY: Duration = Duration::from_secs(3);
+/// Time for the server to answer a connection with its version
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+
 #[derive(Debug)]
 #[expect(clippy::enum_variant_names)] //TODO: evaluate ClientError ends with Enum name
 pub enum Error {
@@ -24,11 +30,17 @@ pub enum Error {
         mismatched_server_info: Option<ServerInfo>,
     },
     ClientCrashed,
+    /// Nothing answered at the address: refused or no route, on every attempt
     ServerNotFound,
+    /// The server did not answer the connection within `CONNECT_TIMEOUT`
+    Timeout,
 }
 
 #[expect(clippy::large_enum_variant)]
 pub enum InitOutMsg {
+    /// A connection attempt failed and the next one starts (attempt number, of
+    /// how many)
+    Retrying(u32, u32),
     IsAuthTrusted(String),
     RequestCredentials(Option<String>),
     Done(Result<Client, Error>),
@@ -116,32 +128,59 @@ impl ClientInit {
             };
 
             let mut last_err = None;
+            let singleplayer = matches!(connection_args, ConnectionArgs::Mpsc(_));
 
-            const FOUR_MINUTES_RETRIES: u64 = 48;
-            'tries: for _ in 0..FOUR_MINUTES_RETRIES {
+            // A refused connection is tried a few times (the server may be restarting),
+            // then the player is told; they can try again from the login
+            // screen.
+            let attempts = if singleplayer { 1 } else { ATTEMPTS };
+            'tries: for attempt in 1..=attempts {
                 if cancel2.load(Ordering::Relaxed) {
                     break;
                 }
+                if attempt > 1 {
+                    let _ = tx.send(InitOutMsg::Retrying(attempt, attempts));
+                }
                 let mismatched_server_info: Arc<std::sync::Mutex<Option<ServerInfo>>> =
                     Default::default();
+                // Set once the server has answered with its version: from then on the login
+                // may wait for the player (login server approval), so no time limit applies.
+                let answered = Arc::new(AtomicBool::new(false));
+                let answered2 = Arc::clone(&answered);
 
-                match Client::new(
+                let on_stage = |stage| {
+                    if let ClientInitStage::ServerVersionArrived(ref info) = stage {
+                        *mismatched_server_info.lock().unwrap() = Some(info.clone());
+                        answered2.store(true, Ordering::Relaxed);
+                    }
+                    let _ = init_stage_tx.send(stage);
+                };
+                let client = Client::new(
                     connection_args.clone(),
                     Arc::clone(&runtime2),
                     locale.clone(),
                     &credential_provider,
-                    &|stage| {
-                        if let ClientInitStage::ServerVersionArrived(ref info) = stage {
-                            *mismatched_server_info.lock().unwrap() = Some(info.clone());
-                        }
-                        let _ = init_stage_tx.send(stage);
-                    },
+                    &on_stage,
                     crate::ecs::sys::add_local_systems,
                     config_dir.clone(),
                     client_type,
-                )
-                .await
-                {
+                );
+                let watchdog = async {
+                    tokio::time::sleep(CONNECT_TIMEOUT).await;
+                    if singleplayer || answered.load(Ordering::Relaxed) {
+                        std::future::pending::<()>().await;
+                    }
+                };
+                let result = tokio::select! {
+                    result = client => result,
+                    () = watchdog => {
+                        warn!("The server did not answer within {CONNECT_TIMEOUT:?}");
+                        last_err = Some(Error::Timeout);
+                        break 'tries;
+                    },
+                };
+
+                match result {
                     Ok(client) => {
                         let _ = tx.send(InitOutMsg::Done(Ok(client)));
                         tokio::task::block_in_place(move || drop(runtime2));
@@ -162,7 +201,9 @@ impl ClientInit {
                         break 'tries;
                     },
                 }
-                tokio::time::sleep(Duration::from_secs(5)).await;
+                if attempt < attempts {
+                    tokio::time::sleep(RETRY_DELAY).await;
+                }
             }
 
             // Parsing/host name resolution successful but no connection succeeded

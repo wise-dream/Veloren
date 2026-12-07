@@ -26,8 +26,14 @@ impl text::Renderer for IcedRenderer {
         };
 
         let maybe_rect = self.cache.glyph_calculator().glyph_bounds(section);
+        // Rounded up: drawn with exactly the measured width, the last word may not fit
+        // after the round trip through the physical scale and would wrap onto a
+        // line that is cut off.
         maybe_rect.map_or((0.0, 0.0), |rect| {
-            (rect.width() / p_scale, rect.height() / p_scale)
+            (
+                (rect.width() / p_scale + 0.01).ceil(),
+                rect.height() / p_scale,
+            )
         })
     }
 

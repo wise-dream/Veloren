@@ -19,5 +19,13 @@
             asset_key: "voxygen.font.bdfUMplus-outline",
             scale_ratio: 0.75,
         ),
+        "ui_text": Font (
+            asset_key: "voxygen.font.bdfUMplus-outline",
+            scale_ratio: 0.75,
+        ),
+        "ui_text_bold": Font (
+            asset_key: "voxygen.font.bdfUMplus-outline",
+            scale_ratio: 0.75,
+        ),
     }
 )

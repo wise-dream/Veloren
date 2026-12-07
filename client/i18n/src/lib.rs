@@ -230,6 +230,26 @@ impl assets::Asset for Language {
             scale_ratio: 1.0,
         });
 
+        // Fonts of the design system (docs/design/UI_DESIGN_SYSTEM.md, "Typography"):
+        // - ui_display: the language's own pixel UI font ("cyri"), used for titles;
+        // - ui_text, ui_text_bold: Alegreya, which covers every Latin and Cyrillic
+        //   language here. Languages in other scripts (CJK, Thai, Arabic, ...) name
+        //   their own fonts for these keys in their manifest.
+        let display = fonts.get("cyri").cloned().unwrap_or(Font {
+            asset_key: "voxygen.font.haxrcorp_4089_cyrillic_altgr_extended".to_owned(),
+            scale_ratio: 1.0,
+        });
+        fonts.entry("ui_display".to_owned()).or_insert(display);
+        for (key, asset_key) in [
+            ("ui_text", "voxygen.font.Alegreya-Regular"),
+            ("ui_text_bold", "voxygen.font.Alegreya-Bold"),
+        ] {
+            fonts.entry(key.to_owned()).or_insert(Font {
+                asset_key: asset_key.to_owned(),
+                scale_ratio: 1.0,
+            });
+        }
+
         Ok(Self {
             bundle,
             fonts,

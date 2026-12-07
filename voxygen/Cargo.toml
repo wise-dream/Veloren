@@ -134,8 +134,22 @@ slab = { workspace = true }
 strum = { workspace = true }
 tracing = { workspace = true }
 treeculler = "0.4"
-tokio = { workspace = true, features = ["rt-multi-thread"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "time"] }
 num_cpus = "1.0"
+
+# Server status on the login screen: HTTPS GET of the project's status.json, with the same HTTP
+# and TLS stack (and certificate checks) as the auth client of the `client` crate.
+bytes = "1"
+http-body-util = "0.1"
+hyper = { version = "1", default-features = false, features = ["client", "http1"] }
+hyper-rustls = { version = "0.27", default-features = false, features = [
+    "http1",
+    "ring",
+    "native-tokio",
+] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+rustls = { workspace = true, features = ["ring"] }
+serde_json = { workspace = true }
 inline_tweak = { workspace = true }
 itertools = { workspace = true }
 sha2 = { workspace = true }

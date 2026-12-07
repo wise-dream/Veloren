@@ -82,7 +82,7 @@ macro_rules! iced_fonts {
 }
 
 iced_fonts! {
-    [universal, alkhemi, cyri]
+    [universal, alkhemi, cyri, ui_display, ui_text, ui_text_bold]
 }
 
 #[cfg(test)]

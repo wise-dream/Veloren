@@ -283,6 +283,50 @@ impl container::Renderer for IcedRenderer {
 
                 Primitive::Group { primitives }
             },
+            Self::Style::Block(block) => {
+                let mut primitives = super::super::block::block_primitives(bounds, block);
+                primitives.push(content);
+                Primitive::Group { primitives }
+            },
+            Self::Style::Cover { image, focus, tint } => {
+                // Scale the picture to cover the bounds and crop it around the focus point.
+                let (w, h) = super::super::super::widget::image::Renderer::dimensions(self, *image);
+                let source_rect = (w > 0 && h > 0 && bounds.width > 0.0 && bounds.height > 0.0)
+                    .then(|| {
+                        let (w, h) = (w as f32, h as f32);
+                        let scale = (bounds.width / w).max(bounds.height / h);
+                        let (cw, ch) = (bounds.width / scale, bounds.height / scale);
+                        let cx = (focus.x * w - cw / 2.0).clamp(0.0, w - cw);
+                        // Image rows are counted from the bottom here.
+                        let cy_top = (focus.y * h - ch / 2.0).clamp(0.0, h - ch);
+                        let bottom = h - cy_top - ch;
+                        vek::Aabr {
+                            min: vek::Vec2::new(cx, bottom),
+                            max: vek::Vec2::new(cx + cw, bottom + ch),
+                        }
+                    });
+                Primitive::Group {
+                    primitives: vec![
+                        Primitive::Image {
+                            handle: (*image, Rotation::None),
+                            bounds,
+                            color: *tint,
+                            source_rect,
+                        },
+                        content,
+                    ],
+                }
+            },
+            Self::Style::Gradient { top, bottom } => Primitive::Group {
+                primitives: vec![
+                    Primitive::Gradient {
+                        bounds,
+                        top_linear_color: srgba_to_linear(top.map(|e| e as f32 / 255.0)),
+                        bottom_linear_color: srgba_to_linear(bottom.map(|e| e as f32 / 255.0)),
+                    },
+                    content,
+                ],
+            },
             Self::Style::None => content,
         };
 

@@ -1,6 +1,24 @@
-use super::super::super::widget::image;
+use super::{super::super::widget::image, container::Block};
 use iced::Color;
 use vek::Rgba;
+
+/// How a focused button is outlined
+#[derive(Clone, Copy)]
+pub struct FocusRing {
+    pub color: Rgba<u8>,
+    pub width: f32,
+    pub gap: Option<(Rgba<u8>, f32)>,
+}
+
+/// Design system button surfaces per interaction state
+/// (docs/design/UI_DESIGN_SYSTEM.md, "Buttons").
+#[derive(Clone, Copy)]
+pub struct BlockStates {
+    pub active: Block,
+    pub hover: Block,
+    pub press: Block,
+    pub disabled: Block,
+}
 
 #[derive(Clone, Copy)]
 struct Background {
@@ -25,8 +43,13 @@ impl Background {
 #[derive(Clone, Copy)]
 pub struct Style {
     background: Option<Background>,
+    block: Option<BlockStates>,
     enabled_text: Color,
     disabled_text: Color,
+    hover_text: Option<Color>,
+    /// Keyboard focus ring: color, width and the gap between ring and button
+    /// (color, width)
+    focus: Option<FocusRing>,
 }
 
 impl Style {
@@ -35,6 +58,44 @@ impl Style {
             background: Some(Background::new(image)),
             ..Default::default()
         }
+    }
+
+    /// A button drawn as design system blocks instead of images
+    pub fn block(states: BlockStates) -> Self {
+        Self {
+            block: Some(states),
+            ..Default::default()
+        }
+    }
+
+    #[must_use]
+    pub fn hover_text_color(mut self, color: Color) -> Self {
+        self.hover_text = Some(color);
+        self
+    }
+
+    /// Draw the keyboard focus ring around this button
+    #[must_use]
+    pub fn focused(mut self, ring: FocusRing) -> Self {
+        self.focus = Some(ring);
+        self
+    }
+
+    pub fn focus(&self) -> Option<FocusRing> { self.focus }
+
+    /// The block to draw for a state, if this is a block button
+    pub fn block_for(&self, disabled: bool, hovered: bool, pressed: bool) -> Option<Block> {
+        self.block.map(|b| {
+            if disabled {
+                b.disabled
+            } else if hovered && pressed {
+                b.press
+            } else if hovered {
+                b.hover
+            } else {
+                b.active
+            }
+        })
     }
 
     #[must_use]
@@ -100,7 +161,7 @@ impl Style {
     pub fn hovered(&self) -> (Option<(image::Handle, Rgba<u8>)>, Color) {
         (
             self.background.as_ref().map(|b| (b.hover, b.color)),
-            self.enabled_text,
+            self.hover_text.unwrap_or(self.enabled_text),
         )
     }
 
@@ -116,8 +177,11 @@ impl Default for Style {
     fn default() -> Self {
         Self {
             background: None,
+            block: None,
             enabled_text: Color::WHITE,
             disabled_text: Color::from_rgb(0.5, 0.5, 0.5),
+            hover_text: None,
+            focus: None,
         }
     }
 }

@@ -1,61 +1,51 @@
-mod connecting;
-// Note: Keeping in case we re-add the disclaimer
-//mod disclaimer;
-mod credentials;
+//! Main menu: the login screen (docs/design/SCREEN_STANDARDS.md, "Login
+//! screen"), its server and settings views, credits and the singleplayer world
+//! selector.
+
 mod credits;
 mod login;
-mod servers;
+pub mod problem;
 #[cfg(feature = "singleplayer")]
 mod world_selector;
 
+use super::{
+    DetailedInitializationStage, project,
+    status::{Availability, StatusWatcher},
+};
 use crate::{
     GlobalState,
     credits::Credits,
     render::UiDrawer,
+    settings::Settings,
     ui::{
-        self, Graphic,
+        self, Graphic, ScaleMode,
         fonts::IcedFonts as Fonts,
-        ice::{Element, IcedUi as Ui, load_font, style, widget},
+        ice::{
+            Element, IcedUi as Ui,
+            design::{self as ds, FocusRing, layout},
+            load_font, style,
+            widget::{self, Overlay},
+        },
         img_ids::ImageGraphic,
     },
     window,
 };
 use client::Credentials;
+use common::assets::{AssetExt, Image, Ron};
 use credentialstore::CredentialStatus;
 use i18n::{LanguageMetadata, LocalizationHandle};
-use iced::{Column, Container, HorizontalAlignment, Length, Row, Space, text_input};
-//ImageFrame, Tooltip,
-use crate::settings::Settings;
-use common::assets::{AssetExt, Image, Ron};
+use iced::{Container, Length, button, text_input};
+use problem::{FieldError, Problem, ProblemAction};
 use rand::{rng, seq::IndexedRandom};
-use std::time::Duration;
-use tracing::warn;
-
-use super::DetailedInitializationStage;
-
-// TODO: what is this? (showed up in rebase)
-//const COL1: Color = Color::Rgba(0.07, 0.1, 0.1, 0.9);
-
-pub const TEXT_COLOR: iced::Color = iced::Color::from_rgb(1.0, 1.0, 1.0);
-pub const DISABLED_TEXT_COLOR: iced::Color = iced::Color::from_rgba(1.0, 1.0, 1.0, 0.2);
-
-pub const FILL_FRAC_ONE: f32 = 0.67;
-pub const FILL_FRAC_TWO: f32 = 0.53;
+use std::{sync::Arc, time::Duration};
+use tokio::runtime::Runtime;
+use vek::Vec2;
 
 image_ids_ice! {
     struct Imgs {
         <ImageGraphic>
-        v_logo: "voxygen.element.v_logo",
-        bg: "voxygen.background.bg_main",
         banner_top: "voxygen.element.ui.generic.frames.banner_top",
-        banner_gradient_bottom: "voxygen.element.ui.generic.frames.banner_gradient_bottom",
-        button: "voxygen.element.ui.generic.buttons.button",
-        button_hover: "voxygen.element.ui.generic.buttons.button_hover",
-        button_press: "voxygen.element.ui.generic.buttons.button_press",
         input_bg: "voxygen.element.ui.generic.textbox",
-        loading_art: "voxygen.element.ui.generic.frames.loading_screen.loading_bg",
-        loading_art_l: "voxygen.element.ui.generic.frames.loading_screen.loading_bg_l",
-        loading_art_r: "voxygen.element.ui.generic.frames.loading_screen.loading_bg_r",
         selection: "voxygen.element.ui.generic.frames.selection",
         selection_hover: "voxygen.element.ui.generic.frames.selection_hover",
         selection_press: "voxygen.element.ui.generic.frames.selection_press",
@@ -64,57 +54,30 @@ image_ids_ice! {
         slider_range: "voxygen.element.ui.generic.slider.track",
         #[cfg(feature = "singleplayer")]
         slider_indicator: "voxygen.element.ui.generic.slider.indicator",
-
-        unlock: "voxygen.element.ui.generic.buttons.unlock",
-        unlock_hover: "voxygen.element.ui.generic.buttons.unlock_hover",
-        unlock_press: "voxygen.element.ui.generic.buttons.unlock_press",
     }
 }
 
-// Randomly loaded background images
-const BG_IMGS: [&str; 41] = [
-    "voxygen.background.bg_1",
-    "voxygen.background.bg_2",
-    "voxygen.background.bg_3",
-    "voxygen.background.bg_4",
-    "voxygen.background.bg_5",
-    "voxygen.background.bg_6",
-    "voxygen.background.bg_7",
-    "voxygen.background.bg_8",
-    "voxygen.background.bg_9",
-    "voxygen.background.bg_10",
-    "voxygen.background.bg_11",
-    "voxygen.background.bg_12",
-    "voxygen.background.bg_13",
-    "voxygen.background.bg_14",
-    "voxygen.background.bg_15",
-    "voxygen.background.bg_16",
-    "voxygen.background.bg_17",
-    "voxygen.background.bg_18",
-    "voxygen.background.bg_19",
-    "voxygen.background.bg_20",
-    "voxygen.background.bg_21",
-    "voxygen.background.bg_22",
-    "voxygen.background.bg_23",
-    "voxygen.background.bg_24",
-    "voxygen.background.bg_25",
-    "voxygen.background.bg_26",
-    "voxygen.background.bg_27",
-    "voxygen.background.bg_28",
-    "voxygen.background.bg_29",
-    "voxygen.background.bg_30",
-    "voxygen.background.bg_31",
-    "voxygen.background.bg_32",
-    "voxygen.background.bg_33",
-    "voxygen.background.bg_34",
-    "voxygen.background.bg_35",
-    "voxygen.background.bg_36",
-    "voxygen.background.bg_37",
-    "voxygen.background.bg_38",
-    "voxygen.background.bg_39",
-    "voxygen.background.bg_40",
-    "voxygen.background.bg_41",
+/// Backgrounds of the menu: screenshots where the world reads well when cropped
+/// to the right part of the screen, with the point to keep in view (0..1 from
+/// the top left).
+const BACKDROPS: [(&str, [f32; 2]); 8] = [
+    ("voxygen.background.bg_28", [0.42, 0.6]),
+    ("voxygen.background.bg_15", [0.72, 0.5]),
+    ("voxygen.background.bg_21", [0.62, 0.45]),
+    ("voxygen.background.bg_14", [0.32, 0.5]),
+    ("voxygen.background.bg_9", [0.45, 0.45]),
+    ("voxygen.background.bg_36", [0.5, 0.6]),
+    ("voxygen.background.bg_3", [0.5, 0.55]),
+    ("voxygen.background.bg_34", [0.4, 0.5]),
 ];
+
+/// Share of the width taken by the world list of the singleplayer world
+/// selector
+pub const FILL_FRAC_TWO: f32 = 0.53;
+
+/// Interface sizes offered in the settings: `None` follows the window height
+const SCALE_CHOICES: [Option<f64>; 4] = [None, Some(1.0), Some(1.25), Some(1.5)];
+const AUTO_SCALE: ScaleMode = ScaleMode::RelativeToWindow(Vec2::new(1920.0, 1080.0));
 
 #[cfg(feature = "singleplayer")]
 #[derive(Clone)]
@@ -172,50 +135,39 @@ pub enum Event {
     #[cfg(feature = "singleplayer")]
     SinglePlayerChange(WorldsChange),
     Quit,
-    // Note: Keeping in case we re-add the disclaimer
-    //DisclaimerAccepted,
     AuthServerTrust(String, bool),
-    CredentialsProvided(Option<String>, Result<Credentials, ()>),
     DeleteServer {
         server_index: usize,
     },
     UseSecureService(bool),
+    /// The selected server changed (saved as the default)
+    SelectServer(String),
+    OpenUrl(&'static str),
+    SetUiScale(ScaleMode),
+    SetFullscreen(bool),
+    SetVolume {
+        music: bool,
+        volume: f32,
+    },
 }
 
 pub struct LoginInfo {
     pub username: String,
     pub password: String,
     pub server: String,
+    /// Text of the address field in the server view
+    pub server_draft: String,
     pub use_secure_service: bool,
     pub secure_service_status: CredentialStatus,
 }
 
-enum ConnectionState {
-    InProgress,
-    AuthTrustPrompt { auth_server: String },
-    CredentialsPrompt { auth_server: Option<String> },
-}
-
-enum Screen {
-    // Note: Keeping in case we re-add the disclaimer
-    /*Disclaimer {
-        screen: disclaimer::Screen,
-    },*/
+/// What the panel shows
+pub enum View {
+    Home,
+    Servers,
+    Settings,
     Credits {
         screen: credits::Screen,
-    },
-    Login {
-        screen: Box<login::Screen>, // boxed to avoid large variant
-        // Error to display in a box
-        error: Option<String>,
-    },
-    Servers {
-        screen: servers::Screen,
-    },
-    Connecting {
-        screen: connecting::Screen,
-        connection_state: ConnectionState,
-        init_stage: DetailedInitializationStage,
     },
     #[cfg(feature = "singleplayer")]
     WorldSelector {
@@ -223,52 +175,116 @@ enum Screen {
     },
 }
 
-#[derive(PartialEq, Eq)]
-enum Showing {
-    Login,
-    Languages,
+/// Where the login stands
+pub enum Phase {
+    Idle,
+    Connecting {
+        stage: DetailedInitializationStage,
+        /// Connection attempt after a refused one: (attempt, of)
+        retry: Option<(u32, u32)>,
+        singleplayer: bool,
+    },
+    /// The server announced a login server the player has not approved yet
+    Trust {
+        auth_server: String,
+    },
 }
 
-impl Showing {
-    fn toggle(&mut self, other: Showing) {
-        if *self == other {
-            *self = Showing::Login;
-        } else {
-            *self = other;
-        }
-    }
+/// Controls that keyboard focus can reach
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Focus {
+    ChangeServer,
+    NoticeA,
+    NoticeB,
+    Name,
+    Password,
+    Remember,
+    Play,
+    Cancel,
+    Settings,
+    Site,
+    Quit,
+    Back,
+    Preset(usize),
+    Saved(usize),
+    DeleteSaved(usize),
+    Address,
+    UseAddress,
+    Singleplayer,
+    Credits,
+    LangPrev,
+    LangNext,
+    Scale(usize),
+    Display(usize),
+    Master(usize),
+    Music(usize),
+    TrustCancel,
+    TrustAccept,
 }
 
-pub struct Controls {
-    fonts: Fonts,
-    imgs: Imgs,
-    bg_img: widget::image::Handle,
-    i18n: LocalizationHandle,
-    // Voxygen version
-    version: String,
-    credits: Credits,
+#[derive(Default)]
+pub struct States {
+    name: text_input::State,
+    password: text_input::State,
+    address: text_input::State,
+    remember: button::State,
+    play: button::State,
+    cancel: button::State,
+    change_server: button::State,
+    notice_a: button::State,
+    notice_b: button::State,
+    settings: button::State,
+    site: button::State,
+    quit: button::State,
+    back: button::State,
+    presets: [button::State; 2],
+    saved: Vec<(button::State, button::State)>,
+    use_address: button::State,
+    singleplayer: button::State,
+    credits: button::State,
+    lang_prev: button::State,
+    lang_next: button::State,
+    scale: [button::State; SCALE_CHOICES.len()],
+    display: [button::State; 2],
+    master: [button::State; 2],
+    music: [button::State; 2],
+}
 
-    // If a server address was provided via cli argument we hide the server list button and replace
-    // the server field with a plain label (with a button to exit this mode and freely edit the
-    // field).
-    server_field_locked: bool,
-    selected_server_index: Option<usize>,
-    login_info: LoginInfo,
-
-    show: Showing,
-    selected_language_index: Option<usize>,
-
-    time: f64,
-
-    screen: Screen,
+/// Buttons of the login server dialog, apart from the panel's
+#[derive(Default)]
+struct DialogStates {
+    cancel: button::State,
+    accept: button::State,
 }
 
 #[derive(Clone)]
-enum Message {
-    Quit,
-    Back,
+pub enum Message {
+    Username(String),
+    Password(String),
+    Address(String),
+    NameSubmitted,
+    Play,
+    CancelConnect,
+    ProblemAction(ProblemAction),
+    Remember(bool),
     ShowServers,
+    ShowSettings,
     ShowCredits,
+    Back,
+    SelectServer(String),
+    DeleteServer(usize),
+    UseAddress,
+    OpenUrl(&'static str),
+    Quit,
+    Language(isize),
+    UiScale(usize),
+    Fullscreen(bool),
+    Volume {
+        music: bool,
+        delta: i32,
+    },
+    TrustAccept,
+    TrustDecline,
     #[cfg(feature = "singleplayer")]
     Singleplayer,
     #[cfg(feature = "singleplayer")]
@@ -279,90 +295,293 @@ enum Message {
     WorldCancelConfirmation,
     #[cfg(feature = "singleplayer")]
     WorldConfirmation(world_selector::Confirmation),
-    Multiplayer,
-    UnlockServerField,
-    LanguageChanged(usize),
-    OpenLanguageMenu,
-    Username(String),
-    Password(String),
-    UseSecureService(bool),
-    Server(String),
-    ServerChanged(usize),
-    FocusPassword,
-    CancelConnect,
-    TrustPromptAdd,
-    TrustPromptCancel,
-    CredentialsSubmit,
-    CloseError,
-    DeleteServer,
-    /* Note: Keeping in case we re-add the disclaimer
-     *AcceptDisclaimer, */
+}
+
+/// Settings the panel shows, read from the game settings every frame
+#[derive(Default)]
+struct Shown {
+    saved: Vec<String>,
+    scale_choice: Option<usize>,
+    fullscreen: bool,
+    master_volume: f32,
+    music_volume: f32,
+    language: Option<usize>,
+}
+
+pub struct Controls {
+    fonts: Fonts,
+    imgs: Imgs,
+    bg: widget::image::Handle,
+    bg_focus: Vec2<f32>,
+    i18n: LocalizationHandle,
+    credits: Credits,
+    client_version: String,
+
+    // A server given on the command line cannot be changed in the menu
+    server_locked: bool,
+    login_info: LoginInfo,
+    first_visit: bool,
+
+    view: View,
+    phase: Phase,
+    problem: Option<Problem>,
+    focus: FocusRing<Focus>,
+    // Focus is drawn only after the keyboard was used (like :focus-visible on the web)
+    keyboard: bool,
+    states: States,
+    dialog: DialogStates,
+    // What the last frame showed (for keys handled between frames)
+    shown: Shown,
+    // Messages produced by keys, handled with the next frame's messages
+    pending: Vec<Message>,
+
+    statuses: Vec<Availability>,
+    viewport: Vec2<f32>,
+    physical: Vec2<u32>,
+    time: f64,
 }
 
 impl Controls {
     fn new(
         fonts: Fonts,
         imgs: Imgs,
-        bg_img: widget::image::Handle,
+        bg: (widget::image::Handle, Vec2<f32>),
         i18n: LocalizationHandle,
         settings: &Settings,
         server: Option<String>,
     ) -> Self {
-        let version = format!("Veloren {}", *common::util::DISPLAY_VERSION);
-
         let credits = Ron::<Credits>::load_expect_cloned("credits").into_inner();
-
-        // Note: Keeping in case we re-add the disclaimer
-        let screen = /* if settings.show_disclaimer {
-            Screen::Disclaimer {
-                screen: disclaimer::Screen::new(),
-            }
-        } else { */
-            Screen::Login {
-                screen: Box::default(),
-                error: None,
-            };
-        //};
-
-        let server_field_locked = server.is_some();
+        let server_locked = server.is_some();
         let login_info = LoginInfo {
             username: settings.networking.username.clone(),
             password: String::new(),
             server: server.unwrap_or_else(|| settings.networking.default_server.clone()),
+            server_draft: String::new(),
             use_secure_service: settings.interface.use_secure_service,
             secure_service_status: CredentialStatus::Disabled,
         };
-        let selected_server_index = settings
-            .networking
-            .servers
-            .iter()
-            .position(|f| f == &login_info.server);
+        let first_visit = login_info.username.trim().is_empty();
 
-        let language_metadatas = i18n::list_localizations();
-        let selected_language_index = language_metadatas
-            .iter()
-            .position(|f| f.language_identifier == settings.language.selected_language);
-
-        Self {
+        let mut controls = Self {
             fonts,
             imgs,
-            bg_img,
+            bg: bg.0,
+            bg_focus: bg.1,
             i18n,
-            version,
             credits,
-
-            server_field_locked,
-            selected_server_index,
+            client_version: project::client_version(),
+            server_locked,
             login_info,
-
-            show: Showing::Login,
-            selected_language_index,
-
+            first_visit,
+            view: View::Home,
+            phase: Phase::Idle,
+            problem: None,
+            focus: FocusRing::default(),
+            keyboard: false,
+            states: States::default(),
+            dialog: DialogStates::default(),
+            shown: Shown::default(),
+            pending: Vec::new(),
+            statuses: project::PRESETS
+                .iter()
+                .map(|_| Availability::Checking)
+                .collect(),
+            viewport: Vec2::new(1600.0, 900.0),
+            physical: Vec2::new(1920, 1080),
             time: 0.0,
+        };
+        controls.focus_form();
+        controls
+    }
 
-            screen,
+    /// Put the text cursor where the player most likely types next
+    fn focus_form(&mut self) {
+        let target = if self.login_info.username.trim().is_empty() {
+            Focus::Name
+        } else {
+            Focus::Password
+        };
+        self.set_focus(Some(target));
+    }
+
+    fn set_focus(&mut self, target: Option<Focus>) {
+        self.focus.set(target);
+        let st = &mut self.states;
+        for (field, state) in [
+            (Focus::Name, &mut st.name),
+            (Focus::Password, &mut st.password),
+            (Focus::Address, &mut st.address),
+        ] {
+            if target == Some(field) {
+                if !state.is_focused() {
+                    *state = text_input::State::focused();
+                    state.move_cursor_to_end();
+                }
+            } else {
+                state.unfocus();
+            }
         }
     }
+
+    fn read_shown(&self, settings: &Settings, languages: &[LanguageMetadata]) -> Shown {
+        let net = &settings.networking;
+        Shown {
+            saved: net
+                .servers
+                .iter()
+                .filter(|s| !s.trim().is_empty() && project::preset_for(s).is_none())
+                .cloned()
+                .collect(),
+            scale_choice: SCALE_CHOICES.iter().position(|c| match c {
+                None => matches!(settings.interface.ui_scale, ScaleMode::RelativeToWindow(_)),
+                Some(f) => settings.interface.ui_scale == ScaleMode::Absolute(*f),
+            }),
+            fullscreen: settings.graphics.fullscreen.enabled,
+            master_volume: settings.audio.master_volume.volume,
+            music_volume: settings.audio.music_volume.volume,
+            language: languages
+                .iter()
+                .position(|l| l.language_identifier == settings.language.selected_language),
+        }
+    }
+
+    /// Does an interface size leave enough room for the menu in this window?
+    fn scale_fits(&self) -> [bool; SCALE_CHOICES.len()] {
+        SCALE_CHOICES.map(|choice| match choice {
+            None => true,
+            Some(f) => self.physical.y as f64 / (f * 1.2) >= layout::MIN_HEIGHT as f64,
+        })
+    }
+
+    fn focus_order(&self, shown: &Shown) -> Vec<Focus> {
+        let mut order = Vec::new();
+        if let Phase::Trust { .. } = self.phase {
+            return vec![Focus::TrustCancel, Focus::TrustAccept];
+        }
+        let connecting = matches!(self.phase, Phase::Connecting { .. });
+        match &self.view {
+            View::Home => {
+                if connecting {
+                    order.push(Focus::Cancel);
+                } else {
+                    if !self.server_locked {
+                        order.push(Focus::ChangeServer);
+                    }
+                    let actions = match &self.problem {
+                        Some(Problem::Field(_)) => 0,
+                        Some(problem) => problem.actions().len(),
+                        None => self.version_notice_shown() as usize,
+                    };
+                    order.extend([Focus::NoticeA, Focus::NoticeB].into_iter().take(actions));
+                    order.extend([Focus::Name, Focus::Password]);
+                    if self.show_remember() {
+                        order.push(Focus::Remember);
+                    }
+                    order.push(Focus::Play);
+                }
+            },
+            View::Servers => {
+                order.push(Focus::Back);
+                order.extend((0..project::PRESETS.len()).map(Focus::Preset));
+                let shown_saved = shown.saved.len().min(if self.compact() { 1 } else { 3 });
+                for k in shown.saved.len() - shown_saved..shown.saved.len() {
+                    order.extend([Focus::Saved(k), Focus::DeleteSaved(k)]);
+                }
+                order.extend([Focus::Address, Focus::UseAddress]);
+                #[cfg(feature = "singleplayer")]
+                order.push(Focus::Singleplayer);
+                order.push(Focus::Credits);
+            },
+            View::Settings => {
+                order.extend([Focus::Back, Focus::LangPrev, Focus::LangNext]);
+                let fits = self.scale_fits();
+                order.extend(
+                    (0..SCALE_CHOICES.len())
+                        .filter(|i| fits[*i])
+                        .map(Focus::Scale),
+                );
+                order.extend([
+                    Focus::Display(0),
+                    Focus::Display(1),
+                    Focus::Master(0),
+                    Focus::Master(1),
+                    Focus::Music(0),
+                    Focus::Music(1),
+                ]);
+            },
+            _ => return order,
+        }
+        if !connecting && !matches!(self.view, View::Settings) {
+            order.push(Focus::Settings);
+        }
+        order.extend([Focus::Site, Focus::Quit]);
+        order
+    }
+
+    /// The message a focused button sends on Enter or Space
+    fn focus_message(&self, focus: Focus, shown: &Shown) -> Option<Message> {
+        Some(match focus {
+            Focus::ChangeServer => Message::ShowServers,
+            Focus::NoticeA | Focus::NoticeB => {
+                let i = (focus == Focus::NoticeB) as usize;
+                match &self.problem {
+                    Some(problem) => Message::ProblemAction(*problem.actions().get(i)?),
+                    None => Message::OpenUrl(project::DOWNLOAD),
+                }
+            },
+            Focus::Remember => Message::Remember(!self.login_info.use_secure_service),
+            Focus::Play => Message::Play,
+            Focus::Cancel => Message::CancelConnect,
+            Focus::Settings => Message::ShowSettings,
+            Focus::Site => Message::OpenUrl(project::SITE),
+            Focus::Quit => Message::Quit,
+            Focus::Back => Message::Back,
+            Focus::Preset(i) => Message::SelectServer(project::PRESETS[i].address.to_owned()),
+            Focus::Saved(k) => Message::SelectServer(shown.saved.get(k)?.clone()),
+            Focus::DeleteSaved(k) => Message::DeleteServer(k),
+            Focus::UseAddress => Message::UseAddress,
+            #[cfg(feature = "singleplayer")]
+            Focus::Singleplayer => Message::Singleplayer,
+            #[cfg(not(feature = "singleplayer"))]
+            Focus::Singleplayer => return None,
+            Focus::Credits => Message::ShowCredits,
+            Focus::LangPrev => Message::Language(-1),
+            Focus::LangNext => Message::Language(1),
+            Focus::Scale(i) => Message::UiScale(i),
+            Focus::Display(i) => Message::Fullscreen(i == 1),
+            Focus::Master(i) => Message::Volume {
+                music: false,
+                delta: if i == 0 { -1 } else { 1 },
+            },
+            Focus::Music(i) => Message::Volume {
+                music: true,
+                delta: if i == 0 { -1 } else { 1 },
+            },
+            Focus::TrustCancel => Message::TrustDecline,
+            Focus::TrustAccept => Message::TrustAccept,
+            Focus::Name | Focus::Password | Focus::Address => return None,
+        })
+    }
+
+    /// Is the "your version differs" notice on the screen? (login::home_view
+    /// decides the same)
+    fn version_notice_shown(&self) -> bool {
+        let Some(i) = project::PRESETS.iter().position(|p| {
+            project::preset_for(&self.login_info.server).is_some_and(|q| q.id == p.id)
+        }) else {
+            return false;
+        };
+        matches!(self.statuses.get(i), Some(Availability::Known(status))
+            if status.online
+                && status.same_build_as_client() == Some(false)
+                && status.version().is_some())
+    }
+
+    fn show_remember(&self) -> bool {
+        self.login_info.secure_service_status > CredentialStatus::Disabled
+    }
+
+    fn compact(&self) -> bool { self.viewport.y < layout::COMPACT_HEIGHT }
 
     fn view(
         &mut self,
@@ -371,97 +590,116 @@ impl Controls {
         #[cfg(feature = "singleplayer")] worlds: &crate::singleplayer::SingleplayerWorlds,
     ) -> Element<'_, Message> {
         self.time += dt as f64;
+        let languages = i18n::list_localizations();
+        let shown = self.read_shown(settings, &languages);
 
-        // TODO: consider setting this as the default in the renderer
-        let button_style = style::button::Style::new(self.imgs.button)
-            .hover_image(self.imgs.button_hover)
-            .press_image(self.imgs.button_press)
-            .text_color(TEXT_COLOR)
-            .disabled_text_color(DISABLED_TEXT_COLOR);
+        // Keep the focus ring in step with what is on the screen and with mouse clicks
+        // into text fields
+        let order = self.focus_order(&shown);
+        self.focus.set_order(order);
+        for (field, state) in [
+            (Focus::Name, &self.states.name),
+            (Focus::Password, &self.states.password),
+            (Focus::Address, &self.states.address),
+        ] {
+            if state.is_focused() && self.focus.current() != Some(field) {
+                self.focus.set(Some(field));
+            }
+        }
+        self.states
+            .saved
+            .resize_with(shown.saved.len(), Default::default);
 
-        let version = iced::Text::new(&self.version)
-            .size(self.fonts.cyri.scale(12))
-            .width(Length::Fill)
-            .horizontal_alignment(HorizontalAlignment::Center);
+        self.shown = self.read_shown(settings, &languages);
+        let compact = self.compact();
+        let i18n = self.i18n.read();
 
-        let top_text = Row::with_children(vec![
-            Space::new(Length::Fill, Length::Shrink).into(),
-            version.into(),
-            Space::new(Length::Fill, Length::Shrink).into(),
-        ])
-        .padding(3)
-        .width(Length::Fill);
-
-        let bg_img = if matches!(&self.screen, Screen::Connecting { .. }) {
-            self.bg_img
-        } else {
-            self.imgs.bg
-        };
-
-        let language_metadatas = i18n::list_localizations();
-
-        // TODO: make any large text blocks scrollable so that if the area is to
-        // small they can still be read
-        let content = match &mut self.screen {
-            // Note: Keeping in case we re-add the disclaimer
-            //Screen::Disclaimer { screen } => screen.view(&self.fonts, &self.i18n, button_style),
-            Screen::Credits { screen } => {
-                screen.view(&self.fonts, &self.i18n.read(), &self.credits, button_style)
-            },
-            Screen::Login { screen, error } => screen.view(
-                &self.fonts,
-                &self.imgs,
-                self.server_field_locked,
-                &self.login_info.server,
-                error.as_deref(),
-                &self.i18n.read(),
-                &self.show,
-                self.selected_language_index,
-                &language_metadatas,
-                button_style,
-            ),
-            Screen::Servers { screen } => screen.view(
-                &self.fonts,
-                &self.imgs,
-                &settings.networking.servers,
-                self.selected_server_index,
-                &self.i18n.read(),
-                button_style,
-            ),
-            Screen::Connecting {
-                screen,
-                connection_state,
-                init_stage,
-            } => screen.view(
-                &self.fonts,
-                &self.imgs,
-                connection_state,
-                &self.login_info,
-                init_stage,
-                self.time,
-                &self.i18n.read(),
-                button_style,
-                settings.interface.loading_tips,
-                &settings.controls,
-            ),
+        // Old screens that are not redesigned yet (docs/design/UI_ROADMAP.md)
+        let legacy = match self.view {
+            View::Credits { .. } => true,
             #[cfg(feature = "singleplayer")]
-            Screen::WorldSelector { screen } => screen.view(
-                &self.fonts,
-                &self.imgs,
-                worlds,
-                &self.i18n.read(),
-                button_style,
-            ),
+            View::WorldSelector { .. } => true,
+            _ => false,
+        };
+        if legacy {
+            let legacy_button = ds::choice_style(false, false);
+            let content = match &mut self.view {
+                View::Credits { screen } => {
+                    screen.view(&self.fonts, &i18n, &self.credits, legacy_button)
+                },
+                #[cfg(feature = "singleplayer")]
+                View::WorldSelector { screen } => {
+                    screen.view(&self.fonts, &self.imgs, worlds, &i18n, legacy_button)
+                },
+                _ => unreachable!(),
+            };
+            return Container::new(content)
+                .style(style::container::Style::Cover {
+                    image: self.bg,
+                    focus: self.bg_focus,
+                    tint: vek::Rgba::new(150, 150, 150, 255),
+                })
+                .into();
+        }
+
+        let ctx = login::Ctx {
+            fonts: &self.fonts,
+            i18n: &i18n,
+            focus: self.keyboard.then(|| self.focus.current()).flatten(),
+            compact,
+            time: self.time,
+        };
+        let data = login::Data {
+            view: &self.view,
+            phase: &self.phase,
+            login: &self.login_info,
+            problem: self.problem.as_ref(),
+            statuses: &self.statuses,
+            first_visit: self.first_visit,
+            server_locked: self.server_locked,
+            show_remember: self.login_info.secure_service_status > CredentialStatus::Disabled,
+            saved: &shown.saved,
+            languages: &languages,
+            language: shown.language,
+            scale_choice: shown.scale_choice,
+            scale_fits: {
+                let physical = self.physical.y as f64;
+                SCALE_CHOICES.map(|choice| match choice {
+                    None => true,
+                    Some(f) => physical / (f * 1.2) >= layout::MIN_HEIGHT as f64,
+                })
+            },
+            fullscreen: shown.fullscreen,
+            master_volume: shown.master_volume,
+            music_volume: shown.music_volume,
+            client_version: &self.client_version,
         };
 
-        Container::new(
-            Column::with_children(vec![top_text.into(), content])
-                .spacing(3)
-                .width(Length::Fill)
-                .height(Length::Fill),
-        )
-        .style(style::container::Style::image(bg_img))
-        .into()
+        let (content, footer) = login::panel(&ctx, &mut self.states, &data);
+        let screen = login::frame(
+            content,
+            footer,
+            self.bg,
+            self.bg_focus,
+            self.viewport,
+            compact,
+        );
+
+        match &self.phase {
+            Phase::Trust { auth_server } => Overlay::new(
+                login::trust_dialog(
+                    &ctx,
+                    auth_server,
+                    &mut self.dialog.cancel,
+                    &mut self.dialog.accept,
+                ),
+                screen,
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+            _ => screen,
+        }
     }
 
     fn update(
@@ -471,285 +709,370 @@ impl Controls {
         settings: &Settings,
         ui: &mut Ui,
     ) {
-        let servers = &settings.networking.servers;
-        let mut language_metadatas = i18n::list_localizations();
-
+        let languages = i18n::list_localizations();
+        let shown = self.read_shown(settings, &languages);
         match message {
-            Message::Quit => events.push(Event::Quit),
-            Message::Back => {
-                self.screen = Screen::Login {
-                    screen: Box::default(),
-                    error: None,
-                };
+            Message::Username(value) => {
+                self.login_info.username = value;
+                if matches!(&self.problem, Some(Problem::Field(e)) if e.is_name()) {
+                    self.problem = None;
+                }
+            },
+            Message::Password(value) => {
+                self.login_info.password = value;
+                if matches!(&self.problem, Some(Problem::Field(e)) if !e.is_name()) {
+                    self.problem = None;
+                }
+            },
+            Message::Address(value) => self.login_info.server_draft = value,
+            Message::NameSubmitted => self.set_focus(Some(Focus::Password)),
+            Message::Play => {
+                if !matches!(self.phase, Phase::Idle) || !matches!(self.view, View::Home) {
+                    return;
+                }
+                match self.validate() {
+                    Ok(()) => {
+                        self.problem = None;
+                        self.start_connecting(false);
+                        events.push(Event::LoginAttempt {
+                            server_address: self.login_info.server.trim().to_owned(),
+                        });
+                    },
+                    Err(error) => {
+                        let password = !error.is_name();
+                        self.problem = Some(Problem::Field(error));
+                        self.set_focus(Some(if password {
+                            Focus::Password
+                        } else {
+                            Focus::Name
+                        }));
+                    },
+                }
+            },
+            Message::CancelConnect => {
+                self.exit_connecting();
+                events.push(Event::CancelLoginAttempt);
+            },
+            Message::ProblemAction(action) => match action {
+                ProblemAction::Retry => {
+                    self.problem = None;
+                    self.update(Message::Play, events, settings, ui);
+                },
+                ProblemAction::Download => events.push(Event::OpenUrl(project::DOWNLOAD)),
+                ProblemAction::ChangeServer => {
+                    self.update(Message::ShowServers, events, settings, ui)
+                },
+            },
+            Message::Remember(value) => {
+                self.login_info.use_secure_service = value;
+                events.push(Event::UseSecureService(value));
             },
             Message::ShowServers => {
-                if matches!(&self.screen, Screen::Login { .. }) {
-                    self.selected_server_index =
-                        servers.iter().position(|f| f == &self.login_info.server);
-                    self.screen = Screen::Servers {
-                        screen: servers::Screen::new(),
-                    };
+                if matches!(self.phase, Phase::Idle) && !self.server_locked {
+                    self.login_info.server_draft =
+                        if project::preset_for(&self.login_info.server).is_some() {
+                            String::new()
+                        } else {
+                            self.login_info.server.clone()
+                        };
+                    self.view = View::Servers;
+                    self.set_focus(None);
+                }
+            },
+            Message::ShowSettings => {
+                if matches!(self.phase, Phase::Idle) {
+                    self.view = View::Settings;
+                    self.set_focus(None);
                 }
             },
             Message::ShowCredits => {
-                self.screen = Screen::Credits {
+                self.view = View::Credits {
                     screen: credits::Screen::new(),
                 };
             },
+            Message::Back => {
+                let from_servers = matches!(self.view, View::Servers);
+                self.view = View::Home;
+                self.set_focus(if from_servers {
+                    Some(Focus::ChangeServer)
+                } else {
+                    Some(Focus::Settings)
+                });
+                if !self.keyboard {
+                    self.focus_form();
+                }
+            },
+            Message::SelectServer(address) => {
+                if self.login_info.server.trim() != address.trim() {
+                    self.problem = None;
+                }
+                self.login_info.server = address.clone();
+                events.push(Event::SelectServer(address));
+                self.view = View::Home;
+                self.focus_form();
+            },
+            Message::DeleteServer(k) => {
+                if let Some(address) = shown.saved.get(k)
+                    && let Some(server_index) = settings
+                        .networking
+                        .servers
+                        .iter()
+                        .position(|s| s == address)
+                {
+                    events.push(Event::DeleteServer { server_index });
+                    self.set_focus(Some(Focus::Address));
+                }
+            },
+            Message::UseAddress => {
+                let address = self.login_info.server_draft.trim().to_owned();
+                if !address.is_empty() {
+                    self.update(Message::SelectServer(address), events, settings, ui);
+                }
+            },
+            Message::OpenUrl(url) => events.push(Event::OpenUrl(url)),
+            Message::Quit => events.push(Event::Quit),
+            Message::Language(delta) => {
+                if !languages.is_empty() {
+                    let n = languages.len() as isize;
+                    let current = shown.language.unwrap_or(0) as isize;
+                    let next = (current + delta).rem_euclid(n) as usize;
+                    let mut languages = languages;
+                    events.push(Event::ChangeLanguage(languages.swap_remove(next)));
+                }
+            },
+            Message::UiScale(i) => {
+                if self.scale_fits()[i] {
+                    let mode = match SCALE_CHOICES[i] {
+                        None => AUTO_SCALE,
+                        Some(f) => ScaleMode::Absolute(f),
+                    };
+                    events.push(Event::SetUiScale(mode));
+                }
+            },
+            Message::Fullscreen(enabled) => events.push(Event::SetFullscreen(enabled)),
+            Message::Volume { music, delta } => {
+                let current = if music {
+                    shown.music_volume
+                } else {
+                    shown.master_volume
+                };
+                let volume = ((current * 10.0).round() + delta as f32).clamp(0.0, 10.0) / 10.0;
+                events.push(Event::SetVolume { music, volume });
+            },
+            msg @ (Message::TrustAccept | Message::TrustDecline) => {
+                if let Phase::Trust { auth_server } = &mut self.phase {
+                    let auth_server = std::mem::take(auth_server);
+                    let accepted = matches!(msg, Message::TrustAccept);
+                    self.phase = Phase::Connecting {
+                        stage: DetailedInitializationStage::StartingMultiplayer,
+                        retry: None,
+                        singleplayer: false,
+                    };
+                    self.set_focus(Some(Focus::Cancel));
+                    events.push(Event::AuthServerTrust(auth_server, accepted));
+                }
+            },
             #[cfg(feature = "singleplayer")]
             Message::Singleplayer => {
-                self.screen = Screen::WorldSelector {
+                self.view = View::WorldSelector {
                     screen: world_selector::Screen::default(),
                 };
                 events.push(Event::InitSingleplayer);
             },
             #[cfg(feature = "singleplayer")]
             Message::SingleplayerPlay => {
-                self.screen = Screen::Connecting {
-                    screen: connecting::Screen::new(ui),
-                    connection_state: ConnectionState::InProgress,
-                    init_stage: DetailedInitializationStage::Singleplayer,
-                };
+                self.view = View::Home;
+                self.problem = None;
+                self.start_connecting(true);
                 events.push(Event::StartSingleplayer);
             },
             #[cfg(feature = "singleplayer")]
             Message::WorldChanged(change) => {
-                match change {
-                    WorldsChange::Delete(_) | WorldsChange::Regenerate(_) => {
-                        if let Screen::WorldSelector {
-                            screen: world_selector::Screen { confirmation, .. },
-                        } = &mut self.screen
-                        {
-                            *confirmation = None;
-                        }
-                    },
-                    _ => {},
+                if let WorldsChange::Delete(_) | WorldsChange::Regenerate(_) = change
+                    && let View::WorldSelector {
+                        screen: world_selector::Screen { confirmation, .. },
+                    } = &mut self.view
+                {
+                    *confirmation = None;
                 }
                 events.push(Event::SinglePlayerChange(change))
             },
             #[cfg(feature = "singleplayer")]
             Message::WorldCancelConfirmation => {
-                if let Screen::WorldSelector {
+                if let View::WorldSelector {
                     screen: world_selector::Screen { confirmation, .. },
-                } = &mut self.screen
+                } = &mut self.view
                 {
                     *confirmation = None;
                 }
             },
             #[cfg(feature = "singleplayer")]
             Message::WorldConfirmation(new_confirmation) => {
-                if let Screen::WorldSelector {
+                if let View::WorldSelector {
                     screen: world_selector::Screen { confirmation, .. },
-                } = &mut self.screen
+                } = &mut self.view
                 {
                     *confirmation = Some(new_confirmation);
                 }
             },
-            Message::Multiplayer => {
-                self.screen = Screen::Connecting {
-                    screen: connecting::Screen::new(ui),
-                    connection_state: ConnectionState::InProgress,
-                    init_stage: DetailedInitializationStage::StartingMultiplayer,
-                };
+        }
+    }
 
-                events.push(Event::LoginAttempt {
-                    server_address: self.login_info.server.trim().to_string(),
-                });
+    /// Check the form before connecting. Project servers use the rule of their
+    /// login server (3 to 32 Latin letters, digits, _ and -); other servers
+    /// the game's own name rule.
+    fn validate(&self) -> Result<(), FieldError> {
+        let name = self.login_info.username.trim();
+        let preset = project::preset_for(&self.login_info.server).is_some();
+        if name.is_empty() {
+            return Err(FieldError::NameEmpty);
+        }
+        match common::comp::Player::alias_validate(name) {
+            Err(common::comp::AliasError::ForbiddenCharacters) => {
+                return Err(FieldError::NameChars);
             },
-            Message::UnlockServerField => self.server_field_locked = false,
-            Message::Username(new_value) => {
-                self.login_info.username = new_value;
-                if let Screen::Connecting {
-                    screen,
-                    connection_state: ConnectionState::CredentialsPrompt { .. },
-                    ..
-                } = &mut self.screen
-                {
-                    screen.credentials.error = None;
-                }
+            Err(common::comp::AliasError::TooLong) => {
+                return Err(FieldError::NameLong(common::comp::MAX_ALIAS_LEN));
             },
-            Message::LanguageChanged(new_value) => {
-                events.push(Event::ChangeLanguage(language_metadatas.remove(new_value)));
-            },
-            Message::OpenLanguageMenu => self.show.toggle(Showing::Languages),
-            Message::Password(new_value) => self.login_info.password = new_value,
-            Message::UseSecureService(new_value) => {
-                self.login_info.use_secure_service = new_value;
-                events.push(Event::UseSecureService(new_value));
-            },
-            Message::Server(new_value) => {
-                self.login_info.server = new_value;
-            },
-            Message::ServerChanged(new_value) => {
-                self.selected_server_index = Some(new_value);
-                self.login_info.server.clone_from(&servers[new_value]);
-            },
-            Message::FocusPassword => {
-                if let Screen::Connecting {
-                    screen,
-                    connection_state: ConnectionState::CredentialsPrompt { auth_server, .. },
-                    ..
-                } = &mut self.screen
-                    && auth_server.is_some()
-                {
-                    screen.credentials.focus_password();
-                }
-            },
-            Message::CancelConnect => {
-                self.exit_connect_screen();
-                events.push(Event::CancelLoginAttempt);
-            },
-            msg @ Message::TrustPromptAdd | msg @ Message::TrustPromptCancel => {
-                if let Screen::Connecting {
-                    connection_state, ..
-                } = &mut self.screen
-                    && let ConnectionState::AuthTrustPrompt { auth_server } = connection_state
-                {
-                    let auth_server = std::mem::take(auth_server);
-                    let added = matches!(msg, Message::TrustPromptAdd);
+            Ok(()) => {},
+        }
+        if preset {
+            if !name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+            {
+                return Err(FieldError::NameChars);
+            }
+            if name.chars().count() < 3 {
+                return Err(FieldError::NameShort(3));
+            }
+            if name.chars().count() > 32 {
+                return Err(FieldError::NameLong(32));
+            }
+            if self.login_info.password.is_empty() {
+                return Err(FieldError::PasswordEmpty);
+            }
+        }
+        Ok(())
+    }
 
-                    *connection_state = ConnectionState::InProgress;
-                    events.push(Event::AuthServerTrust(auth_server, added));
-                }
-            },
-            Message::CredentialsSubmit => {
-                if let Screen::Connecting {
-                    screen,
-                    connection_state,
-                    ..
-                } = &mut self.screen
-                    && let ConnectionState::CredentialsPrompt { auth_server, .. } = connection_state
+    fn start_connecting(&mut self, singleplayer: bool) {
+        self.phase = Phase::Connecting {
+            stage: if singleplayer {
+                #[cfg(feature = "singleplayer")]
                 {
-                    let credentials = {
-                        let username = self.login_info.username.trim().to_string();
+                    DetailedInitializationStage::Singleplayer
+                }
+                #[cfg(not(feature = "singleplayer"))]
+                {
+                    DetailedInitializationStage::StartingMultiplayer
+                }
+            } else {
+                DetailedInitializationStage::StartingMultiplayer
+            },
+            retry: None,
+            singleplayer,
+        };
+        self.set_focus(Some(Focus::Cancel));
+    }
 
-                        if let Err(err) = validate_username(&username, &self.i18n) {
-                            screen.credentials.error = Some(err);
-                            return;
+    fn exit_connecting(&mut self) {
+        if !matches!(self.phase, Phase::Idle) {
+            self.phase = Phase::Idle;
+            self.view = View::Home;
+            self.focus_form();
+        }
+    }
+
+    /// Show a state of the screen without a server, for the visual check of
+    /// states that are hard to produce on purpose
+    /// (docs/design/SCREEN_STANDARDS.md, "Visual check"):
+    /// `VELOREN_LOGIN_PREVIEW=problem:
+    /// version|unreachable|timeout|auth-down|rate|banned|full|
+    /// not-found|lost|other|kicked|wrong-password|name-reserved`, `trust`,
+    /// `connecting`, `graphics`, `servers`, `settings`, `first-visit`,
+    /// `remember`; several separated by commas. It changes only what is
+    /// displayed.
+    fn preview(&mut self, what: &str) {
+        let problem = |kind: &str| -> Option<Problem> {
+            Some(match kind {
+                "version" => Problem::Version(Some("0.1.0".to_owned())),
+                "unreachable" => Problem::Unreachable,
+                "timeout" => Problem::Timeout,
+                "auth-down" => Problem::AuthDown,
+                "rate" => Problem::RateLimited(Some(5)),
+                "banned" => Problem::Banned {
+                    reason: "Griefing near the spawn town.".to_owned(),
+                    until: Some("2026-12-14 18:00".to_owned()),
+                },
+                "full" => Problem::Full,
+                "not-found" => Problem::NotFound,
+                "lost" => Problem::Lost,
+                "other" => Problem::Other,
+                "kicked" => Problem::Kicked("Server restart for an update.".to_owned()),
+                "wrong-password" => Problem::Field(FieldError::PasswordWrong),
+                "name-reserved" => Problem::Field(FieldError::NameReserved),
+                _ => return None,
+            })
+        };
+        for what in what.split(',') {
+            match what.split_once(':') {
+                Some(("problem", kind)) => self.problem = problem(kind),
+                _ => match what {
+                    "remember" => {
+                        self.login_info.secure_service_status = CredentialStatus::Ready;
+                    },
+                    "first-visit" => self.first_visit = true,
+                    "trust" => {
+                        self.phase = Phase::Trust {
+                            auth_server: "https://auth.example.org".to_owned(),
+                        };
+                        self.set_focus(Some(Focus::TrustCancel));
+                    },
+                    "connecting" => self.start_connecting(false),
+                    "graphics" => {
+                        self.start_connecting(false);
+                        if let Phase::Connecting { stage, .. } = &mut self.phase {
+                            *stage = DetailedInitializationStage::CreatingRenderPipeline(37, 112);
                         }
-
-                        Ok(if auth_server.is_some() {
-                            Credentials::UsernamePassword(
-                                username,
-                                self.login_info.password.clone(),
-                            )
-                        } else {
-                            Credentials::Username(username)
-                        })
-                    };
-                    let auth_server = auth_server.take();
-
-                    screen.credentials = credentials::Prompt::default();
-                    *connection_state = ConnectionState::InProgress;
-                    events.push(Event::CredentialsProvided(auth_server, credentials));
-                } else {
-                    tracing::warn!("trying to submit credentials while not in correct screen");
-                }
-            },
-            Message::CloseError => {
-                if let Screen::Login { error, .. } = &mut self.screen {
-                    *error = None;
-                }
-            },
-            Message::DeleteServer => {
-                if let Some(server_index) = self.selected_server_index {
-                    events.push(Event::DeleteServer { server_index });
-                    self.selected_server_index = None;
-                }
-            },
-            /* Note: Keeping in case we re-add the disclaimer */
-            /*Message::AcceptDisclaimer => {
-                if let Screen::Disclaimer { .. } = &self.screen {
-                    events.push(Event::DisclaimerAccepted);
-                    self.screen = Screen::Login {
-                        screen: login::Screen::default(),
-                        error: None,
-                    };
-                }
-            },*/
-        }
-    }
-
-    // Connection successful of failed
-    fn exit_connect_screen(&mut self) {
-        if matches!(&self.screen, Screen::Connecting { .. }) {
-            self.screen = Screen::Login {
-                screen: Box::default(),
-                error: None,
+                    },
+                    "servers" => self.view = View::Servers,
+                    "settings" => self.view = View::Settings,
+                    _ => tracing::warn!(%what, "Unknown VELOREN_LOGIN_PREVIEW"),
+                },
             }
         }
     }
 
-    fn auth_trust_prompt(&mut self, auth_server: String) {
-        if let Screen::Connecting {
-            connection_state, ..
-        } = &mut self.screen
-        {
-            *connection_state = ConnectionState::AuthTrustPrompt { auth_server };
-        }
-    }
-
-    fn credentials_prompt(&mut self, auth_server: Option<String>) {
-        if let Screen::Connecting {
-            screen,
-            connection_state,
-            ..
-        } = &mut self.screen
-        {
-            screen.credentials.error = None;
-            screen.credentials.focus_username();
-            *connection_state = ConnectionState::CredentialsPrompt { auth_server };
-        }
-    }
-
-    fn connection_error(&mut self, error: String) {
-        if matches!(&self.screen, Screen::Connecting { .. })
-            || matches!(&self.screen, Screen::Login { .. })
-        {
-            self.screen = Screen::Login {
-                screen: Box::default(),
-                error: Some(error),
-            }
-        } else {
-            warn!("connection_error invoked on unhandled screen!");
-        }
-    }
-
-    fn update_init_stage(&mut self, stage: DetailedInitializationStage) {
-        if let Screen::Connecting { init_stage, .. } = &mut self.screen {
-            *init_stage = stage
-        }
-    }
-
-    fn tab(&mut self) {
-        if let Screen::Login { screen, .. } = &mut self.screen {
-            // TODO: add select all function in iced
-            if !self.server_field_locked {
-                screen.banner.server = text_input::State::focused();
-                screen.banner.server.move_cursor_to_end();
-            }
-        } else if let Screen::Connecting {
-            screen,
-            connection_state: ConnectionState::CredentialsPrompt { auth_server, .. },
-            ..
-        } = &mut self.screen
-        {
-            screen.credentials.tab(auth_server.is_some());
+    /// Escape: close the dialog, cancel, or go back
+    fn escape(&mut self) {
+        match (&self.phase, &self.view) {
+            (Phase::Trust { .. }, _) => self.pending.push(Message::TrustDecline),
+            (Phase::Connecting { .. }, _) => self.pending.push(Message::CancelConnect),
+            (_, View::Servers | View::Settings) => self.pending.push(Message::Back),
+            (_, View::Credits { .. }) => self.view = View::Home,
+            _ => {
+                if matches!(self.problem, Some(_)) {
+                    self.problem = None;
+                }
+            },
         }
     }
 }
 
 pub struct MainMenuUi {
     ui: Ui,
-    // TODO: re add this
-    // tip_no: u16,
     controls: Controls,
     bg_img_spec: &'static str,
+    runtime: Arc<Runtime>,
+    watchers: Vec<StatusWatcher>,
+    /// Scale mode chosen by the player; the menu may use a smaller one to fit
+    /// the window
+    scale_mode: ScaleMode,
 }
 
 impl MainMenuUi {
     pub fn new(global_state: &mut GlobalState) -> Self {
-        // Load language
         let i18n = &global_state.i18n.read();
         // TODO: don't add default font twice
         let font = load_font(&i18n.fonts().get("cyri").unwrap().asset_key);
@@ -763,22 +1086,36 @@ impl MainMenuUi {
 
         let fonts = Fonts::load(i18n.fonts(), &mut ui).expect("Impossible to load fonts");
 
-        let bg_img_spec = rand_bg_image_spec();
-
+        // The first visit shows the picture of the project site; later visits vary
+        let first_visit = global_state.settings.networking.username.trim().is_empty();
+        let (bg_img_spec, focus) = if first_visit {
+            BACKDROPS[0]
+        } else {
+            *BACKDROPS.choose(&mut rng()).unwrap()
+        };
         let bg_img = Image::load_expect(bg_img_spec).read().to_image();
-        let controls = Controls::new(
+        let mut controls = Controls::new(
             fonts,
             Imgs::load(&mut ui).expect("Failed to load images"),
-            ui.add_graphic(Graphic::Image(bg_img, None)),
+            (
+                ui.add_graphic(Graphic::Image(bg_img, None)),
+                Vec2::from(focus),
+            ),
             global_state.i18n,
             &global_state.settings,
             global_state.args.server.clone(),
         );
+        if let Ok(preview) = std::env::var("VELOREN_LOGIN_PREVIEW") {
+            controls.preview(&preview);
+        }
 
         Self {
             ui,
             controls,
             bg_img_spec,
+            runtime: Arc::clone(&global_state.tokio_runtime),
+            watchers: Vec::new(),
+            scale_mode: global_state.settings.interface.ui_scale,
         }
     }
 
@@ -786,45 +1123,103 @@ impl MainMenuUi {
 
     pub fn username(&self) -> String { self.controls.login_info.username.clone() }
 
+    /// Login server and player name to look up a remembered password for
+    pub fn credential_lookup(&self) -> Option<(String, String)> {
+        let preset = project::preset_for(&self.controls.login_info.server)?;
+        let username = self.controls.login_info.username.trim();
+        (!username.is_empty()).then(|| (preset.auth_servers[0].to_owned(), username.to_owned()))
+    }
+
     pub fn update_secure_service_status(&mut self, status: CredentialStatus) {
         self.controls.login_info.secure_service_status = status;
     }
 
+    /// A remembered password arrived: use it unless the player already typed
+    /// one
     pub fn set_password(&mut self, password: String) {
-        self.controls.login_info.password = password;
+        if self.controls.login_info.password.is_empty() {
+            self.controls.login_info.password = password;
+        }
     }
 
-    pub fn update_language(&mut self, i18n: LocalizationHandle, settings: &Settings) {
+    /// Credentials for the login server the game server asked for
+    pub fn credentials(&self, with_password: bool) -> Credentials {
+        let username = self.controls.login_info.username.trim().to_owned();
+        if with_password {
+            Credentials::UsernamePassword(username, self.controls.login_info.password.clone())
+        } else {
+            Credentials::Username(username)
+        }
+    }
+
+    pub fn update_language(&mut self, i18n: LocalizationHandle, _settings: &Settings) {
         self.controls.i18n = i18n;
         let i18n = &i18n.read();
         let font = load_font(&i18n.fonts().get("cyri").unwrap().asset_key);
         self.ui.clear_fonts(font);
         self.controls.fonts =
             Fonts::load(i18n.fonts(), &mut self.ui).expect("Impossible to load fonts!");
-        let language_metadatas = i18n::list_localizations();
-        self.controls.selected_language_index = language_metadatas
-            .iter()
-            .position(|f| f.language_identifier == settings.language.selected_language);
     }
 
     pub fn auth_trust_prompt(&mut self, auth_server: String) {
-        self.controls.auth_trust_prompt(auth_server);
+        if matches!(self.controls.phase, Phase::Connecting { .. }) {
+            self.controls.phase = Phase::Trust { auth_server };
+            self.controls.set_focus(Some(Focus::TrustCancel));
+        }
     }
 
-    pub fn credentials_prompt(&mut self, auth_server: Option<String>) {
-        self.controls.credentials_prompt(auth_server);
+    /// A connection attempt failed and another one starts
+    pub fn retrying(&mut self, attempt: u32, of: u32) {
+        if let Phase::Connecting { retry, .. } = &mut self.controls.phase {
+            *retry = Some((attempt, of));
+        }
     }
 
-    pub fn show_info(&mut self, msg: String) { self.controls.connection_error(msg); }
-
-    pub fn update_stage(&mut self, stage: DetailedInitializationStage) {
-        tracing::trace!(?stage, "Updating stage");
-        self.controls.update_init_stage(stage);
+    /// The login failed: back to the form with what went wrong
+    pub fn show_problem(&mut self, problem: Problem) {
+        self.controls.exit_connecting();
+        if let Problem::Field(error) = &problem {
+            // A wrong password is of no use in a masked field: clear it for retyping
+            if *error == FieldError::PasswordWrong {
+                self.controls.login_info.password.clear();
+            }
+            let field = if error.is_name() {
+                Focus::Name
+            } else {
+                Focus::Password
+            };
+            self.controls.set_focus(Some(field));
+        } else if !problem.actions().is_empty() {
+            self.controls.set_focus(Some(Focus::NoticeA));
+        }
+        self.controls.problem = Some(problem);
     }
 
-    pub fn connected(&mut self) { self.controls.exit_connect_screen(); }
+    /// A message from another part of the game, e.g. why the last session ended
+    pub fn show_info(&mut self, msg: String) { self.show_problem(Problem::Message(msg)); }
 
-    pub fn cancel_connection(&mut self) { self.controls.exit_connect_screen(); }
+    pub fn update_stage(&mut self, new_stage: DetailedInitializationStage) {
+        tracing::trace!(?new_stage, "Updating stage");
+        if let Phase::Connecting { stage, retry, .. } = &mut self.controls.phase {
+            if !matches!(
+                new_stage,
+                DetailedInitializationStage::Client(client::ClientInitStage::ConnectionEstablish)
+            ) {
+                *retry = None;
+            }
+            *stage = new_stage;
+        }
+    }
+
+    /// The game was entered: stop asking for server status until the menu shows
+    /// again
+    pub fn connected(&mut self) {
+        self.controls.exit_connecting();
+        self.controls.problem = None;
+        self.watchers.clear();
+    }
+
+    pub fn cancel_connection(&mut self) { self.controls.exit_connecting(); }
 
     pub fn handle_event(&mut self, event: window::Event) -> bool {
         match event {
@@ -842,27 +1237,107 @@ impl MainMenuUi {
     }
 
     pub fn handle_ui_event(&mut self, event: ui::ice::Event) {
-        // Tab for input fields
-        use iced::keyboard;
-        if matches!(
-            &event,
+        use iced::{keyboard, mouse};
+        let c = &mut self.controls;
+        match &event {
             iced::Event::Keyboard(keyboard::Event::KeyPressed {
-                key_code: keyboard::KeyCode::Tab,
-                ..
-            })
-        ) {
-            self.controls.tab();
+                key_code,
+                modifiers,
+            }) => match key_code {
+                keyboard::KeyCode::Tab => {
+                    c.keyboard = true;
+                    let next = c.focus.step(modifiers.shift);
+                    c.set_focus(next);
+                    return;
+                },
+                keyboard::KeyCode::Escape => {
+                    c.keyboard = true;
+                    c.escape();
+                    return;
+                },
+                keyboard::KeyCode::Enter
+                | keyboard::KeyCode::NumpadEnter
+                | keyboard::KeyCode::Space => {
+                    let enter = *key_code != keyboard::KeyCode::Space;
+                    match c.focus.current() {
+                        // Text fields handle these keys themselves
+                        Some(Focus::Name | Focus::Password | Focus::Address) => {},
+                        Some(focus) => {
+                            c.keyboard = true;
+                            if let Some(msg) = c.focus_message(focus, &c.shown) {
+                                c.pending.push(msg);
+                            }
+                            return;
+                        },
+                        // Nothing focused: Enter plays from the login form
+                        None if enter
+                            && matches!(c.view, View::Home)
+                            && matches!(c.phase, Phase::Idle) =>
+                        {
+                            c.pending.push(Message::Play);
+                            return;
+                        },
+                        None => {},
+                    }
+                },
+                _ => {},
+            },
+            iced::Event::Mouse(mouse::Event::ButtonPressed(_)) => {
+                c.keyboard = false;
+                if !matches!(
+                    c.focus.current(),
+                    Some(Focus::Name | Focus::Password | Focus::Address)
+                ) {
+                    c.focus.set(None);
+                }
+            },
+            _ => {},
         }
 
         self.ui.handle_event(event);
     }
 
     pub fn set_scale_mode(&mut self, scale_mode: ui::ScaleMode) {
+        self.scale_mode = scale_mode;
         self.ui.set_scaling_mode(scale_mode);
+    }
+
+    /// Use the player's interface size unless the menu would not fit the window
+    /// with it
+    fn fit_scale(&mut self) {
+        let physical = self.ui.physical_resolution();
+        let factor = match self.scale_mode {
+            ScaleMode::Absolute(f) => f * 1.2,
+            ScaleMode::RelativeToWindow(dims) => physical.y as f64 / dims.y * 1.2,
+            ScaleMode::DpiFactor => 1.2,
+        };
+        let fits = physical.y as f64 / factor >= layout::MIN_HEIGHT as f64;
+        let mode = if fits {
+            self.scale_mode
+        } else {
+            ScaleMode::RelativeToWindow(Vec2::new(1920.0, layout::MIN_HEIGHT as f64 * 1.2))
+        };
+        self.ui.set_scaling_mode(mode);
     }
 
     pub fn maintain(&mut self, global_state: &mut GlobalState, dt: Duration) -> Vec<Event> {
         let mut events = Vec::new();
+
+        // Server status: asked while the menu is shown
+        if self.watchers.is_empty() {
+            self.watchers = project::PRESETS
+                .iter()
+                .map(|p| StatusWatcher::new(p.status_url, &self.runtime))
+                .collect();
+        }
+        for (watcher, status) in self.watchers.iter_mut().zip(&mut self.controls.statuses) {
+            watcher.poll();
+            *status = watcher.availability().clone();
+        }
+
+        self.fit_scale();
+        self.controls.viewport = self.ui.scaled_resolution();
+        self.controls.physical = self.ui.physical_resolution();
 
         #[cfg(feature = "singleplayer")]
         let worlds_default = crate::singleplayer::SingleplayerWorlds::default();
@@ -871,6 +1346,12 @@ impl MainMenuUi {
             .singleplayer
             .as_init()
             .unwrap_or(&worlds_default);
+
+        let pending = std::mem::take(&mut self.controls.pending);
+        for message in pending {
+            self.controls
+                .update(message, &mut events, &global_state.settings, &mut self.ui);
+        }
 
         let (messages, _) = self.ui.maintain(
             self.controls.view(
@@ -895,23 +1376,5 @@ impl MainMenuUi {
     pub fn render<'a>(&'a self, drawer: &mut UiDrawer<'_, 'a>) { self.ui.render(drawer); }
 }
 
-pub fn rand_bg_image_spec() -> &'static str { BG_IMGS.choose(&mut rng()).unwrap() }
-
-fn validate_username(username: &str, localized_strings: &LocalizationHandle) -> Result<(), String> {
-    let localization = localized_strings.read();
-
-    if let Err(err) = common::comp::Player::alias_validate(username) {
-        match err {
-            common::comp::AliasError::ForbiddenCharacters => Err(localization
-                .get_msg("main-login-username_bad_characters")
-                .into_owned()),
-            common::comp::AliasError::TooLong => Err(localization
-                .get_msg_ctx("main-login-username_too_long", &i18n::fluent_args! {
-                    "max_len" => common::comp::MAX_ALIAS_LEN
-                })
-                .into_owned()),
-        }
-    } else {
-        Ok(())
-    }
-}
+/// A background for screens that follow the menu (e.g. the server info screen)
+pub fn rand_bg_image_spec() -> &'static str { BACKDROPS.choose(&mut rng()).unwrap().0 }

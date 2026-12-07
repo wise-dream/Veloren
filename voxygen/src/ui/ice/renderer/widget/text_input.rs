@@ -1,7 +1,7 @@
-use super::super::{super::FontId, IcedRenderer, Primitive};
+use super::super::{super::FontId, IcedRenderer, Primitive, style};
 use glyph_brush::GlyphCruncher;
 use iced::{
-    Color, Point, Rectangle, mouse,
+    Point, Rectangle, mouse,
     text_input::{self, cursor},
 };
 
@@ -10,7 +10,7 @@ const CURSOR_WIDTH: f32 = 2.0;
 const EXTRA_OFFSET: f32 = 10.0;
 
 impl text_input::Renderer for IcedRenderer {
-    type Style = ();
+    type Style = style::text_input::Style;
 
     fn measure_value(&self, value: &str, size: u16, font: Self::Font) -> f32 {
         // Using the physical scale might make this cached info usable below?
@@ -122,7 +122,7 @@ impl text_input::Renderer for IcedRenderer {
         placeholder: &str,
         value: &text_input::Value,
         state: &text_input::State,
-        _style_sheet: &Self::Style,
+        style_sheet: &Self::Style,
     ) -> Self::Output {
         let is_mouse_over = bounds.contains(cursor_position);
 
@@ -147,11 +147,12 @@ impl text_input::Renderer for IcedRenderer {
 
         // TODO: color from style
         let color = if text.is_some() {
-            Color::WHITE
+            style_sheet.text
         } else {
-            Color::from_rgba(1.0, 1.0, 1.0, 0.3)
+            style_sheet.placeholder
         };
         let linear_color = color.into_linear().into();
+        let cursor_color = style_sheet.cursor.into_linear().into();
 
         let (cursor_primitive, scroll_offset) = if state.is_focused() {
             let cursor = state.cursor();
@@ -171,7 +172,7 @@ impl text_input::Renderer for IcedRenderer {
                                 width: CURSOR_WIDTH / p_scale,
                                 height: text_bounds.height,
                             },
-                            linear_color,
+                            linear_color: cursor_color,
                         },
                         offset,
                     )
@@ -198,8 +199,7 @@ impl text_input::Renderer for IcedRenderer {
                                 width,
                                 height: text_bounds.height,
                             },
-                            // TODO: selection color from stlye
-                            linear_color: Color::from_rgba(1.0, 0.0, 1.0, 0.2).into_linear().into(),
+                            linear_color: style_sheet.selection.into_linear().into(),
                         },
                         offset,
                     )
