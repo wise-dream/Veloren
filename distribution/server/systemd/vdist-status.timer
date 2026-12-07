@@ -1,0 +1,10 @@
+[Unit]
+Description=Probe the Veloren game server for the site's status block every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

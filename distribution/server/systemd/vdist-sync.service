@@ -1,0 +1,25 @@
+[Unit]
+Description=Wise Dream: import new client releases from GitHub, update the site (vdist sync)
+Documentation=https://github.com/wise-dream/veloren/blob/master/distribution/README.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/veloren/dist/bin/vdist sync
+Environment=GH_NO_UPDATE_NOTIFIER=1 GH_PROMPT_DISABLED=1
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h
+# Sandbox: only the distribution tree (and the deploy state for `retry`) is writable.
+ProtectSystem=strict
+ReadWritePaths=/opt/veloren/dist
+ReadOnlyPaths=/opt/veloren/state
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true

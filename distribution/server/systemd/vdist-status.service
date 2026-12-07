@@ -1,0 +1,14 @@
+[Unit]
+Description=Wise Dream: probe the game server and write status.json (vdist status)
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/veloren/dist/bin/vdist status
+TimeoutStartSec=60
+ProtectSystem=strict
+ReadWritePaths=/opt/veloren/dist
+ProtectHome=read-only
+PrivateTmp=true
+NoNewPrivileges=true
+RestrictSUIDSGID=true

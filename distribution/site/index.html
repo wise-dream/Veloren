@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{project}} — ролевая игра в воксельном мире, неофициальная сборка Veloren</title>
+<meta name="description" content="{{project}} — неофициальная сборка Veloren, ролевой игры с открытым исходным кодом в огромном воксельном мире. Скачайте клиент для Windows или Linux и подключайтесь к нашему серверу.">
+<meta name="theme-color" content="#2a1f15">
+<link rel="canonical" href="{{base_url}}/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{{project}} — неофициальная сборка Veloren">
+<meta property="og:description" content="Ролевая игра в огромном воксельном мире. Клиент для Windows и Linux, свой сервер.">
+<meta property="og:image" content="{{base_url}}{{static:img/social.jpg}}">
+<meta property="og:url" content="{{base_url}}/">
+<link rel="icon" href="{{static:favicon.svg}}" type="image/svg+xml">
+<link rel="preload" href="{{static:fonts/haxrcorp.woff2}}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{{static:fonts/alegreya.woff2}}" as="font" type="font/woff2" crossorigin>
+<link rel="preload" as="image" href="{{static:img/hero-1920.webp}}" imagesrcset="{{static:img/hero-768.webp}} 768w, {{static:img/hero-1280.webp}} 1280w, {{static:img/hero-1920.webp}} 1920w" imagesizes="100vw" fetchpriority="high">
+<style>
+@font-face{font-family:"HaxrCorp";src:url("{{static:fonts/haxrcorp.woff2}}") format("woff2");font-display:swap}
+@font-face{font-family:"Alegreya";src:url("{{static:fonts/alegreya.woff2}}") format("woff2");font-weight:400 900;font-display:swap}
+@font-face{font-family:"Alegreya";src:url("{{static:fonts/alegreya-italic.woff2}}") format("woff2");font-weight:400 900;font-style:italic;font-display:swap}
+</style>
+<link rel="stylesheet" href="{{static:css/site.css}}">
+<script src="{{static:js/site.js}}" defer></script>
+</head>
+<body>
+<a class="skip" href="#download">Перейти к скачиванию</a>
+
+<header class="hero">
+  <picture class="hero-img">
+    <img src="{{static:img/hero-1920.webp}}"
+         srcset="{{static:img/hero-768.webp}} 768w, {{static:img/hero-1280.webp}} 1280w, {{static:img/hero-1920.webp}} 1920w"
+         sizes="100vw" width="1920" height="1080" fetchpriority="high"
+         alt="Путник в доспехах стоит на краю скалы и смотрит на архипелаг под закатным небом">
+  </picture>
+  <nav class="topbar" aria-label="Разделы">
+    <a class="brand pixel" href="/">{{project}}</a>
+    <ul class="nav">
+      <li><a href="#about">Об игре</a></li>
+      <li class="nav-download"><a href="#download">Скачать</a></li>
+      <li><a href="#install">Как играть</a></li>
+      <li><a href="#changes">Изменения</a></li>
+      <li><a href="{{source_repo}}">Исходный код</a></li>
+    </ul>
+  </nav>
+  <div class="hero-body">
+    <h1 class="wordmark pixel">{{project}}</h1>
+    <p class="hero-lead">Ролевая игра в огромном мире из вокселей. Это наша сборка Veloren для своего сервера: скачайте, распакуйте и заходите.</p>
+    {{{hero_download}}}
+  </div>
+  <svg class="horizon" viewBox="0 0 1440 64" preserveAspectRatio="none" aria-hidden="true" focusable="false">
+    <path shape-rendering="crispEdges" d="M0 64V40h48v-8h56v-8h40v16h72v-8h64v-16h48v8h40v8h96v-16h40v-8h48v16h56v8h88v-8h48v-16h32v-8h56v16h40v8h72v-8h48v16h64v-8h48v-16h56v8h40v-8h48v24h64v-8h40V64z"/>
+  </svg>
+</header>
+
+<main>
+  <section class="stratum earth" id="about" aria-labelledby="about-title">
+    <div class="wrap about">
+      <div class="about-text">
+        <h2 id="about-title" class="pixel">Об игре</h2>
+        <p class="lead">Veloren — бесплатная ролевая игра с открытым исходным кодом. Огромный фэнтезийный мир собран из вокселей и генерируется целиком: горные хребты, леса, реки и моря, пещеры, деревни и города с жителями, подземелья с боссами.</p>
+        <p>Сражайтесь разным оружием и развивайте навыки, собирайте ресурсы и создавайте снаряжение, летайте на планере, путешествуйте верхом, смотрите, как меняются день, ночь и погода. Играть можно одному или вместе на сервере.</p>
+        <p>{{project}} — рабочее название нашего форка. Со временем в нём появятся свой интерфейс и свои игровые механики. Пока игра совпадает с Veloren на {{fork_date}} (коммит <a href="{{source_repo}}/commit/{{fork_commit}}">{{fork_commit}}</a>); всё, что мы меняем, записано в разделе <a href="#changes">«Изменения»</a>.</p>
+      </div>
+      <aside class="server" aria-labelledby="server-title">
+        <h2 id="server-title" class="pixel">Наш сервер</h2>
+        {{{status_block}}}
+      </aside>
+    </div>
+
+    <div class="wrap gallery-wrap">
+      <h2 class="pixel" id="screens">Из игры</h2>
+      <div class="gallery">
+        <figure class="shot shot-wide">
+          <img src="{{static:img/mountains-1280.webp}}" srcset="{{static:img/mountains-640.webp}} 640w, {{static:img/mountains-1280.webp}} 1280w" sizes="(min-width: 900px) 66vw, 100vw" width="1280" height="720" loading="lazy" decoding="async" alt="Заснеженный горный хребет над хвойным лесом, на переднем плане каменистый склон">
+          <figcaption>Горный хребет и хвойные леса</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="{{static:img/aurora-640.webp}}" srcset="{{static:img/aurora-640.webp}} 640w, {{static:img/aurora-1280.webp}} 1280w" sizes="(min-width: 900px) 33vw, 50vw" width="1280" height="720" loading="lazy" decoding="async" alt="Всадник на светящемся звере ночью под зелёным северным сиянием">
+          <figcaption>Ночь под северным сиянием</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="{{static:img/dungeon-640.webp}}" srcset="{{static:img/dungeon-640.webp}} 640w, {{static:img/dungeon-1280.webp}} 1280w" sizes="(min-width: 900px) 33vw, 50vw" width="1280" height="720" loading="lazy" decoding="async" alt="Бой с каменными стражами в зале подземелья с золотыми колоннами">
+          <figcaption>Бой в подземелье</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="{{static:img/bridge-640.webp}}" srcset="{{static:img/bridge-640.webp}} 640w, {{static:img/bridge-1280.webp}} 1280w" sizes="(min-width: 900px) 33vw, 50vw" width="1280" height="720" loading="lazy" decoding="async" alt="Деревянный мост через реку среди красных и зелёных деревьев и полей">
+          <figcaption>Мост через реку в осеннем лесу</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="{{static:img/airships-640.webp}}" srcset="{{static:img/airships-640.webp}} 640w, {{static:img/airships-1280.webp}} 1280w" sizes="(min-width: 900px) 33vw, 50vw" width="1280" height="720" loading="lazy" decoding="async" alt="Два дирижабля в красном закатном небе над городом">
+          <figcaption>Дирижабли над городом</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="{{static:img/sunset-sea-640.webp}}" srcset="{{static:img/sunset-sea-640.webp}} 640w, {{static:img/sunset-sea-1280.webp}} 1280w" sizes="(min-width: 900px) 33vw, 50vw" width="1280" height="720" loading="lazy" decoding="async" alt="Закат над морем: в воде чудовище с шипами, в небе дракон, вдали замок на острове">
+          <figcaption>Закат над морем</figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="stratum soil" id="download" aria-labelledby="download-title">
+    <div class="wrap">
+      <h2 id="download-title" class="pixel">Скачать</h2>
+      {{{downloads_block}}}
+    </div>
+  </section>
+
+  <section class="stratum cave" id="install" aria-labelledby="install-title">
+    <div class="wrap install">
+      <div>
+        <h2 id="install-title" class="pixel">Как играть</h2>
+        <ol class="steps">
+          <li><h3>Распакуйте архив</h3><p>Скачайте архив для своей системы и распакуйте его в отдельную папку, например <code>C:\Games\{{project}}</code> или <code>~/Games/wise-dream</code>.</p></li>
+          <li><h3>Запустите игру</h3><p>Windows: <code>veloren-voxygen.exe</code>. Сборка не подписана сертификатом, поэтому SmartScreen может предупредить о ней: нажмите «Подробнее», затем «Выполнить в любом случае». Linux: <code>./veloren-voxygen</code> из папки игры.</p></li>
+          <li><h3>Откройте «Мультиплеер»</h3><p>Адрес сервера <span class="pixel">{{server_address}}</span> уже указан, а его сервер авторизации отмечен как доверенный.</p></li>
+          <li><h3>Войдите</h3><p>Никнейм — любое имя от 3 до 32 символов: латиница, цифры, <code>_</code> и <code>-</code>. Пароль — общий пароль сервера, его выдаёт администратор. Персонажи привязаны к никнейму.</p></li>
+        </ol>
+      </div>
+      <div class="install-side">
+        <h3>Обновление</h3>
+        <p>Новую версию распакуйте в новую папку и перенесите туда папку <code>userdata</code> из старой: в ней настройки, логи и одиночные миры. Старую папку потом можно удалить.</p>
+        <h3>Если не получается войти</h3>
+        <p>Версия игры должна совпадать с версией сервера. Если вход срывается, а в сообщении об ошибке «Версия клиента» и «Версия сервера» различаются, скачайте актуальную сборку на этой странице. После нескольких неверных паролей вход на время блокируется.</p>
+        <p>Официальный лаунчер Veloren ставит официальную версию игры, а не эту сборку: для нашего сервера запускайте игру из распакованной папки.</p>
+      </div>
+    </div>
+
+    <div class="wrap reqs" aria-labelledby="reqs-title">
+      <h2 id="reqs-title" class="pixel">Системные требования</h2>
+      <dl class="req-list">
+        <div><dt>Windows</dt><dd>Windows 10 или 11, 64-бит</dd></div>
+        <div><dt>Linux</dt><dd>x86-64, glibc 2.35 и новее (Ubuntu 22.04, Debian 12, Fedora 36 и новее); библиотеки <code>libasound2</code> и <code>libudev</code>, которые есть в любом настольном дистрибутиве</dd></div>
+        <div><dt>Графика</dt><dd>видеокарта и драйвер с поддержкой Vulkan, DirectX 12 (Windows) или OpenGL</dd></div>
+        <div><dt>Место на диске</dt><dd>{{disk_space}}, плюс место под настройки и одиночные миры</dd></div>
+        <div><dt>Сеть</dt><dd>для игры на сервере — исходящие подключения на порт 14004/TCP и HTTPS (443, 14010)</dd></div>
+      </dl>
+      <p class="req-note">Минимальные требования к процессору и памяти Veloren не публикует, и мы их отдельно не измеряли. Если игра работает медленно, уменьшите дальность прорисовки в настройках графики.</p>
+    </div>
+
+    <div class="wrap" id="changes" aria-labelledby="changes-title">
+      <h2 id="changes-title" class="pixel">Изменения</h2>
+      <div class="changes">
+        {{{changes_block}}}
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="bedrock" id="source">
+  <div class="wrap footer">
+    <div>
+      <h2 class="pixel">Исходный код и лицензия</h2>
+      <p>Игра распространяется по лицензии GNU GPL v3. Исходный код этой сборки — <a href="{{source_repo}}">github.com/wise-dream/veloren</a>, код конкретной версии — <a href="{{source_link}}">по ссылке на её тег</a>. Текст лицензии лежит в каждом архиве (файл <code>LICENSE</code>).</p>
+    </div>
+    <div>
+      <p>{{project}} — рабочее название неофициальной изменённой сборки <a href="https://veloren.net">Veloren</a>. Проект не связан с командой Veloren, а этот сайт — не официальный сайт игры. Veloren и её ресурсы созданы участниками проекта Veloren.</p>
+      <p class="credits">Скриншоты взяты из ресурсов игры Veloren (GPL-3.0). Шрифты: HaxrCorp 4089 Cyrillic AltGr — шрифт интерфейса игры, автор sahwar, <a href="{{static:fonts/HaxrCorp-license.txt}}">CC BY-SA 3.0</a>; Alegreya — Huerta Tipográfica, <a href="{{static:fonts/Alegreya-OFL.txt}}">SIL OFL 1.1</a>.</p>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

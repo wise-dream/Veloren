@@ -1,0 +1,293 @@
+/* Wise Dream site. The page descends through the world: sunset sky (hero) -> earth -> soil ->
+   cave -> bedrock. HaxrCorp is the game's own UI font: a 16-unit pixel grid, so it is only ever
+   set at multiples of 16px to stay crisp. Alegreya carries the prose. */
+
+:root {
+  --sky: #d3a26b;        /* lit sunset sky, from the hero screenshot */
+  --sun: #f2c47e;        /* sun glow: buttons on dark, links */
+  --ink: #2a1f15;        /* text on sky; also the earth stratum */
+  --earth: #2a1f15;
+  --earth-2: #3a2b1e;
+  --soil: #21180f;
+  --cave: #161a1d;
+  --cave-2: #20262a;
+  --bedrock: #0f1214;
+  --bone: #f3e6ce;       /* text on dark */
+  --bone-dim: #c8b89c;
+  --lichen: #9cc59a;     /* server online */
+  --ember: #ec8455;      /* server offline */
+  --rule: rgba(243, 230, 206, .16);
+  --gutter: clamp(20px, 5vw, 56px);
+  --measure: 64ch;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--earth);
+  color: var(--bone);
+  font: 400 1.1875rem/1.6 "Alegreya", Georgia, "Times New Roman", serif;
+  font-variant-numeric: lining-nums;
+  text-rendering: optimizeLegibility;
+}
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--sun); text-decoration-thickness: 1px; text-underline-offset: .18em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--sun); outline-offset: 3px; }
+code { font-family: inherit; font-size: .95em; background: rgba(243, 230, 206, .08); padding: .05em .3em; overflow-wrap: anywhere; }
+p { margin: 0 0 1em; }
+h2, h3 { margin: 0; }
+
+.pixel { font-family: "HaxrCorp", "Alegreya", monospace; font-weight: 400; letter-spacing: 0; }
+span.pixel, .sha-value.pixel { font-size: 32px; line-height: 0; }
+
+.skip { position: absolute; left: -9999px; top: 0; z-index: 10; background: var(--sun); color: var(--ink); padding: 8px 16px; }
+.skip:focus { left: 16px; top: 16px; }
+
+.wrap { width: 100%; max-width: 1232px; margin-inline: auto; padding-inline: var(--gutter); }
+
+/* --- pixel buttons: stepped corners, a hard 4px shadow like the game's UI -------------------- */
+.button {
+  --face: var(--sun);
+  --text: var(--ink);
+  --shade: #8a6749;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-height: 48px; padding: 6px 24px 8px;
+  background: var(--face); color: var(--text);
+  font: 400 32px/1 "HaxrCorp", "Alegreya", sans-serif;
+  text-decoration: none; white-space: nowrap;
+  clip-path: polygon(0 4px, 4px 4px, 4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px,
+                     100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%,
+                     4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px));
+  box-shadow: inset 0 -4px 0 var(--shade);
+  transition: transform .08s steps(2), filter .08s;
+}
+.button:hover { filter: brightness(1.08); text-decoration: none; }
+.button:active { transform: translateY(2px); }
+.button-big { min-height: 72px; padding: 8px 32px 12px; }
+
+/* --- hero: the sunset sky ------------------------------------------------------------------- */
+.hero {
+  position: relative;
+  background: var(--sky);
+  color: var(--ink);
+  display: flex; flex-direction: column;
+  min-height: min(100svh, 1000px);
+  overflow: hidden;
+}
+.hero a { color: var(--ink); }
+.hero :focus-visible { outline-color: var(--ink); }
+.hero-img img {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; object-position: 30% 75%;
+}
+.hero-img::after {
+  /* Sun haze: the scene's own sun glow, widened so the dark text keeps >= 4.5:1 contrast over
+     the hills at every aspect ratio. */
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(ellipse 54% 84% at 72% 38%, rgba(247, 216, 163, .82) 0%, rgba(247, 216, 163, .66) 48%, rgba(247, 216, 163, 0) 100%);
+}
+.topbar {
+  position: relative; z-index: 2;
+  display: flex; align-items: center; justify-content: space-between; gap: 24px;
+  width: 100%; max-width: 1440px; margin-inline: auto;
+  padding: 20px var(--gutter) 0;
+}
+.brand { font-size: 32px; line-height: 1; text-decoration: none; }
+.hero a.brand { color: var(--bone); }  /* top-left sky is dusky: light text reads better there */
+.nav { display: flex; gap: 8px 28px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; justify-content: flex-end; }
+.nav a { color: var(--ink); text-decoration: none; font-weight: 600; font-size: 1.0625rem; }
+.nav a:hover { text-decoration: underline; }
+
+.hero-body {
+  position: relative; z-index: 2;
+  width: 100%; max-width: 1440px; margin-inline: auto;
+  padding: clamp(32px, 9vh, 112px) var(--gutter) 160px;
+  display: grid; grid-template-columns: 1fr minmax(0, 46%);
+}
+.hero-body > * { grid-column: 2; }
+.wordmark {
+  margin: 0 0 28px;
+  font-size: 160px; line-height: .8;
+  color: var(--ink);
+  white-space: nowrap;
+  animation: build 1s steps(8, end) both .15s;
+}
+@keyframes build { from { clip-path: inset(100% 0 0 0); } to { clip-path: inset(0 0 0 0); } }
+.hero-lead { font-size: 1.5rem; line-height: 1.4; font-weight: 500; max-width: 31ch; margin-bottom: 28px; }
+.cta .button { --face: var(--ink); --text: var(--sun); --shade: #0d0905; }
+.hero a.button, .hero a.button:hover { color: var(--text); text-decoration: none; }
+.hero-meta { margin: 16px 0 0; font-size: 1.0625rem; line-height: 1.5; max-width: 40ch; font-weight: 500; }
+
+.horizon {
+  position: absolute; left: 0; right: 0; bottom: -1px; z-index: 1;
+  width: 100%; height: 64px; fill: var(--earth);
+}
+
+/* --- strata ------------------------------------------------------------------------------- */
+.stratum { padding-block: clamp(56px, 8vw, 112px); }
+.earth { background: var(--earth); }
+.soil { background: var(--soil); }
+.cave { background: var(--cave); }
+.bedrock { background: var(--bedrock); color: var(--bone-dim); padding-block: 56px 72px; }
+
+h2.pixel { font-size: 48px; line-height: 1; color: var(--sun); margin-bottom: 32px; }
+h3 { font-size: 1.3125rem; line-height: 1.3; font-weight: 700; }
+.lead { font-size: 1.375rem; line-height: 1.5; }
+
+/* about + server */
+.about { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 48px 72px; align-items: start; }
+.about-text p { max-width: var(--measure); }
+.server {
+  background: var(--earth-2);
+  padding: 32px 32px 24px;
+  clip-path: polygon(0 8px, 8px 8px, 8px 0, calc(100% - 8px) 0, calc(100% - 8px) 8px, 100% 8px,
+                     100% calc(100% - 8px), calc(100% - 8px) calc(100% - 8px), calc(100% - 8px) 100%,
+                     8px 100%, 8px calc(100% - 8px), 0 calc(100% - 8px));
+}
+.server h2.pixel { font-size: 32px; margin-bottom: 20px; }
+.status-head { display: flex; align-items: center; gap: 12px; font-size: 1.375rem; font-weight: 700; margin-bottom: 8px; }
+.status-dot { width: 12px; height: 12px; flex: none; background: var(--bone-dim); }
+[data-state="online"] .status-dot { background: var(--lichen); box-shadow: 0 0 0 4px rgba(156, 197, 154, .18); }
+[data-state="offline"] .status-dot { background: var(--ember); }
+[data-state="degraded"] .status-dot { background: var(--sun); }
+.status-details { color: var(--bone-dim); font-size: 1.0625rem; min-height: 1.6em; }
+.status-facts { margin: 20px 0 0; display: grid; gap: 12px; }
+.status-facts div { display: grid; grid-template-columns: 6.5em 1fr; gap: 12px; align-items: baseline; border-top: 1px solid var(--rule); padding-top: 12px; }
+.status-facts dt { color: var(--bone-dim); font-size: 1rem; }
+.status-facts dd { margin: 0; font-size: 1.0625rem; }
+
+/* gallery */
+.gallery-wrap { margin-top: clamp(64px, 9vw, 120px); }
+.gallery { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.shot { margin: 0; }
+.shot img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--earth-2); }
+.shot-wide { grid-column: span 2; grid-row: span 2; }
+.shot-wide img { height: calc(100% - 2.2em); aspect-ratio: auto; }
+.shot figcaption { margin-top: 8px; font-style: italic; color: var(--bone-dim); font-size: 1rem; line-height: 1.4; }
+
+/* downloads: a ledger, one row per platform */
+.download-version { font-size: 1.25rem; margin-bottom: 24px; }
+.files { list-style: none; margin: 0 0 28px; padding: 0; border-top: 2px solid var(--rule); }
+.file {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px 32px;
+  padding: 24px 0; border-bottom: 2px solid var(--rule);
+}
+.file-os { font: 400 32px/1 "HaxrCorp", "Alegreya", sans-serif; color: var(--bone); margin-bottom: 6px; }
+.file-detail { margin: 0; color: var(--bone-dim); font-size: 1.0625rem; }
+.file-size { margin: 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.file-none .file-detail { color: var(--bone-dim); }
+.sha { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; font-size: .9375rem; color: var(--bone-dim); }
+.sha-value { background: none; padding: 0; font-variant-numeric: tabular-nums; color: var(--bone-dim); word-break: break-all; }
+.copy {
+  font: inherit; font-size: .9375rem; color: var(--sun); background: none; border: 0; padding: 0;
+  text-decoration: underline; text-underline-offset: .18em; cursor: pointer;
+}
+.download-note { color: var(--bone-dim); max-width: var(--measure); }
+.experimental { margin-top: 32px; padding-left: 20px; border-left: 4px solid var(--sun); max-width: var(--measure); }
+.experimental h3 { margin-bottom: 6px; }
+.older { margin-top: 28px; max-width: var(--measure); }
+.older summary { cursor: pointer; color: var(--sun); font-weight: 600; }
+.older p { color: var(--bone-dim); margin: 12px 0 8px; }
+.older ul { margin: 0; padding-left: 1.2em; }
+
+/* install: a real sequence, so the steps are numbered */
+.install { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 48px 72px; }
+.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; }
+.steps li { counter-increment: step; position: relative; padding: 0 0 28px 80px; max-width: var(--measure); }
+.steps li::before {
+  content: counter(step); position: absolute; left: 0; top: -6px;
+  font: 400 64px/1 "HaxrCorp", "Alegreya", sans-serif; color: var(--sun);
+}
+.steps h3 { margin-bottom: 4px; }
+.steps p { color: var(--bone); }
+.install-side { padding-top: 80px; }
+.install-side h3 { margin-bottom: 6px; }
+.install-side p { color: var(--bone-dim); }
+
+.reqs { margin-top: clamp(48px, 7vw, 96px); }
+.req-list { margin: 0; border-top: 2px solid var(--rule); max-width: 960px; }
+.req-list div { display: grid; grid-template-columns: 12em 1fr; gap: 8px 32px; padding: 16px 0; border-bottom: 1px solid var(--rule); }
+.req-list dt { font-weight: 700; }
+.req-list dd { margin: 0; color: var(--bone); }
+.req-note { margin-top: 20px; color: var(--bone-dim); max-width: var(--measure); }
+
+#changes { margin-top: clamp(48px, 7vw, 96px); }
+.changes { display: grid; gap: 32px; max-width: 880px; }
+.change { display: grid; grid-template-columns: 12em 1fr; gap: 4px 32px; }
+.change h3 { grid-column: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.change h3 .pixel { font-size: 32px; line-height: 1; color: var(--bone); }
+.change-date { grid-column: 1; margin: 0; color: var(--bone-dim); font-style: italic; }
+.change-notes { grid-column: 2; grid-row: 1 / span 3; }
+.change-notes ul { margin: 0; padding-left: 1.1em; }
+.change-notes li { margin-bottom: .4em; }
+.tag { font-size: .875rem; font-weight: 600; color: var(--ink); background: var(--sun); padding: 0 .5em; }
+
+/* footer */
+.footer { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px 72px; font-size: 1.0625rem; }
+.footer h2.pixel { font-size: 32px; margin-bottom: 16px; }
+.footer p { max-width: var(--measure); }
+.credits { font-size: .9375rem; }
+
+/* --- narrower screens ----------------------------------------------------------------------- */
+@media (max-width: 1180px) {
+  .wordmark { font-size: 128px; }
+  .hero-body { grid-template-columns: 1fr minmax(0, 52%); }
+}
+
+@media (max-width: 960px) {
+  .about, .install, .footer { grid-template-columns: minmax(0, 1fr); }
+  .install-side { padding-top: 0; }
+  .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  .shot-wide { grid-row: auto; }
+  .shot-wide img { height: auto; aspect-ratio: 16 / 9; }
+}
+
+/* Short laptop screens: keep the whole text block inside the sun haze. */
+@media (max-height: 820px) and (min-width: 901px) {
+  .hero-body { padding-top: 24px; }
+  .wordmark { font-size: 112px; margin-bottom: 20px; }
+  .hero-lead { font-size: 1.3125rem; margin-bottom: 20px; }
+  .button-big { min-height: 64px; }
+}
+
+/* Below 900px the text no longer fits beside the sun: the sky becomes a plain band above the
+   picture instead of an overlay. */
+@media (max-width: 900px) {
+  .hero { min-height: 0; }
+  .hero-img { order: 3; position: relative; }
+  .hero-img img { position: static; width: 100%; height: auto; aspect-ratio: 4 / 3; object-position: 32% 72%; }
+  .hero-img::after { display: none; }
+  .hero a.brand { color: var(--ink); }
+  .topbar { order: 1; }
+  .hero-body { order: 2; display: block; padding: 40px var(--gutter) 40px; }
+  .hero-lead { max-width: 30ch; }
+}
+
+@media (max-width: 720px) {
+  body { font-size: 1.125rem; }
+  .nav li:not(.nav-download) { display: none; }
+  .wordmark { font-size: 80px; margin-bottom: 20px; }
+  .hero-lead { font-size: 1.3125rem; }
+  .button-big { width: 100%; }
+  h2.pixel { font-size: 32px; margin-bottom: 24px; }
+  .lead { font-size: 1.25rem; }
+  .server { padding: 24px 20px 16px; }
+  .gallery { grid-template-columns: minmax(0, 1fr); }
+  .shot-wide { grid-column: auto; }
+  .file { grid-template-columns: minmax(0, 1fr) auto; padding: 20px 0; }
+  .file .button { grid-column: 1 / -1; width: 100%; }
+  .steps li { padding-left: 56px; }
+  .steps li::before { font-size: 48px; top: -4px; }
+  .req-list div, .change { grid-template-columns: minmax(0, 1fr); }
+  .change-notes { grid-column: 1; grid-row: auto; }
+  .status-facts div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .horizon { height: 32px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .wordmark { animation: none; }
+  .button { transition: none; }
+}

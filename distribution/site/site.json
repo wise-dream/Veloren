@@ -1,0 +1,8 @@
+{
+  "project_name": "Wise Dream",
+  "base_url": "https://95-216-13-167.sslip.io",
+  "server_address": "95.216.13.167",
+  "auth_server": "https://95-216-13-167.sslip.io:14010",
+  "source_repo": "https://github.com/wise-dream/veloren",
+  "upstream_fork_point": {"commit": "131d11933878", "date": "2026-11-10"}
+}
