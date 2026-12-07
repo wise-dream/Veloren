@@ -1,0 +1,50 @@
+# Test game server: same image format and hardening as the main server (/opt/veloren/compose.yaml),
+# its own world, characters DB and configs in /opt/veloren-test, port 14104. Logins go through the
+# main auth server (same accounts and shared password). Managed by `veloren-test` (see README.md).
+name: veloren-test
+services:
+  server:
+    image: "${VELOREN_IMAGE:?VELOREN_IMAGE is not set, run: veloren-test deploy <ref>}"
+    container_name: veloren-test-server
+    restart: unless-stopped
+    stdin_open: true
+    tty: false
+    stop_signal: SIGUSR1
+    stop_grace_period: 90s
+    user: "14004:14004"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      VELOREN_USERDATA: /opt/userdata
+      RUST_LOG: info,common::net=info,veloren_server::login_provider=warn
+      RUST_BACKTRACE: "1"
+      TZ: UTC
+    volumes:
+      - ./userdata:/opt/userdata
+      - ./maps:/opt/maps               # generated world map, cached between restarts
+    ports:
+      - "14104:14004/tcp"              # game
+      - "127.0.0.1:14105:14005/tcp"    # web API / metrics: host loopback only
+    cpus: 2.0
+    mem_limit: 3g
+    memswap_limit: 3g
+    pids_limit: 512
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/14004"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

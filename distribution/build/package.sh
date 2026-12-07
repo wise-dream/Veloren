@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the distributable archive of one platform from an already compiled client binary.
 #
-#   package.sh <platform> <binary> <out-dir> <tag|--dev> [rustc-version-file]
+#   package.sh <platform> <binary> <out-dir> <tag|--dev> [rustc-version-file] [third-party-licenses]
 #
 # Archive layout (files at the zip root, like upstream's builds, so the zip can later be served
 # to an Airshipper-style updater as is):
@@ -10,6 +10,8 @@
 #   BUILD_INFO.json         version, commit, build details
 #   README.txt              how to run it and connect
 #   LICENSE                 GPL-3.0
+#   THIRD-PARTY-LICENSES.txt  licenses of the libraries compiled into the binary
+#                           (third_party_licenses.py; required for tagged releases)
 # Entries are sorted and carry the commit time; only BUILD_INFO.json's build_time differs between
 # two packagings of the same binary.
 set -euo pipefail
@@ -19,6 +21,7 @@ BIN=${2:?binary}
 OUT=${3:?out dir}
 TAG=${4:?tag or --dev}
 RUSTC_FILE=${5:-}
+TPL_FILE=${6:-}
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(git -C "$HERE" rev-parse --show-toplevel)
@@ -42,6 +45,11 @@ mkdir -p "$stage"
 # Game files exactly as committed (no untracked or ignored files can slip in).
 git -C "$ROOT" archive --format=tar "$commit" assets LICENSE | tar -x -C "$stage"
 install -m 0755 "$BIN" "$stage/$exe"
+if [[ -n $TPL_FILE && -s $TPL_FILE ]]; then
+    install -m 0644 "$TPL_FILE" "$stage/THIRD-PARTY-LICENSES.txt"
+elif [[ $TAG != --dev ]]; then
+    echo "package.sh: a release needs the third-party licenses file (6th argument)" >&2; exit 1
+fi
 
 rustc_version=$( [[ -n $RUSTC_FILE && -s $RUSTC_FILE ]] && head -1 "$RUSTC_FILE" || rustc -V 2>/dev/null || echo unknown )
 commit_iso=$(date -u -d "@$commit_time" +%FT%TZ)
@@ -121,8 +129,13 @@ $run_text_en
 Multiplayer: our server address is prefilled and its auth server is trusted; log in with any
 name and the shared server password. Settings and saves live in ./userdata next to the game.
 
-Лицензия / license: GNU GPL v3 (LICENSE). Игра и её ресурсы — Veloren contributors
-(https://veloren.net); изменения этой сборки перечислены в distribution/CHANGELOG.md репозитория.
+Лицензия / license: GNU GPL v3 (LICENSE). Это изменённая версия Veloren (Veloren contributors,
+https://veloren.net), не официальная сборка; изменения форка с датами перечислены в
+distribution/CHANGELOG.md репозитория (ссылка на исходный код выше), версия собрана из коммита
+от $commit_iso. Авторы и лицензии ресурсов игры: assets/credits.ron и раздел «Авторы» в игре.
+Лицензии библиотек, вкомпилированных в программу: THIRD-PARTY-LICENSES.txt.
+This is a modified version of Veloren, not an official build. Library licenses:
+THIRD-PARTY-LICENSES.txt; asset credits: assets/credits.ron.
 EOF
 
 # Reproducible archive: fixed times, sorted entries, no extra attributes.

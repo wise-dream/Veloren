@@ -87,11 +87,13 @@ jobs:
           - platform: linux-x86_64
             runner: ubuntu-22.04
             exe: veloren-voxygen
+            target: x86_64-unknown-linux-gnu
             rustflags: ""
             link_args: ""
           - platform: windows-x86_64
             runner: windows-2022
             exe: veloren-voxygen.exe
+            target: x86_64-pc-windows-msvc
             # Static C runtime: the game must not need the Visual C++ Redistributable.
             rustflags: "-C target-feature=+crt-static"
             # GUI subsystem for the game binary only (what #![windows_subsystem = "windows"] does):
@@ -149,12 +151,15 @@ jobs:
           "$bin" list-wgpu-backends | tee backends.txt
           grep -q vulkan backends.txt
           grep -qaF -- "$VELOREN_GIT_VERSION" "$bin"
+      - name: Third-party licenses (crates compiled into the binary)
+        run: python distribution/build/third_party_licenses.py --target ${{ matrix.target }} --features "$FEATURES" --out THIRD-PARTY-LICENSES.txt
       - uses: actions/upload-artifact@v4
         with:
           name: bin-${{ matrix.platform }}
           path: |
             target/${{ env.PROFILE }}/${{ matrix.exe }}
             rustc.txt
+            THIRD-PARTY-LICENSES.txt
           retention-days: 7
           if-no-files-found: error
 
@@ -182,8 +187,10 @@ jobs:
           distribution/build/check-binary.sh windows-x86_64 bins/bin-windows-x86_64/target/*/veloren-voxygen.exe "$GITV"
       - name: Package
         run: |
-          distribution/build/package.sh linux-x86_64 bins/bin-linux-x86_64/target/*/veloren-voxygen out "$TAG" bins/bin-linux-x86_64/rustc.txt
-          distribution/build/package.sh windows-x86_64 bins/bin-windows-x86_64/target/*/veloren-voxygen.exe out "$TAG" bins/bin-windows-x86_64/rustc.txt
+          distribution/build/package.sh linux-x86_64 bins/bin-linux-x86_64/target/*/veloren-voxygen out "$TAG" \
+            bins/bin-linux-x86_64/rustc.txt bins/bin-linux-x86_64/THIRD-PARTY-LICENSES.txt
+          distribution/build/package.sh windows-x86_64 bins/bin-windows-x86_64/target/*/veloren-voxygen.exe out "$TAG" \
+            bins/bin-windows-x86_64/rustc.txt bins/bin-windows-x86_64/THIRD-PARTY-LICENSES.txt
           distribution/build/release_json.py --tag "$TAG" --dir out
           (cd out && sha256sum -c SHA256SUMS)
           ls -l out

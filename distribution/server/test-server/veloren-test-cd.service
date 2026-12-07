@@ -1,0 +1,15 @@
+[Unit]
+Description=Veloren test server: deploy the commit in /opt/veloren-test/state/target
+Documentation=https://github.com/wise-dream/veloren/blob/master/distribution/README.md
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Environment=DEPLOY_ENV=/opt/veloren-test/deploy.env
+ExecStart=/opt/veloren/scripts/deploy.sh watch
+Restart=always
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

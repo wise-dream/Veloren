@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Test game server: its own world, characters and configs, port 14104; the main server is not
+# touched. Installed as /usr/local/bin/veloren-test by distribution/server/install.sh.
+#
+#   veloren-test deploy <ref>     build (or reuse) and run a branch, tag or commit; waits for the result
+#   veloren-test follow <branch>  redeploy every new commit of a branch (checked every 30 s)
+#   veloren-test unfollow         stay on the current commit
+#   veloren-test status           what runs, protocol check, address
+#   veloren-test logs             game server log (follow)
+#   veloren-test stop | start     stop the test server to free CPU/RAM, start it again
+#   veloren-test reset            wipe the test world and characters (configs and admins stay)
+set -euo pipefail
+
+ROOT=/opt/veloren-test
+ENVF=$ROOT/deploy.env
+REPO_URL=https://github.com/wise-dream/veloren.git
+STATE=$ROOT/state
+PORT=14104
+dc() { docker compose --project-directory "$ROOT" -f "$ROOT/compose.yaml" "$@"; }
+die() { echo "veloren-test: $*" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || die "run as root"
+[[ -f $ENVF ]] || die "not installed (distribution/server/install.sh)"
+
+resolve() { # ref -> full commit sha
+    local ref=$1 sha
+    if [[ $ref =~ ^[0-9a-f]{40}$ ]]; then echo "$ref"; return; fi
+    sha=$(git ls-remote "$REPO_URL" "refs/tags/$ref^{}" "refs/tags/$ref" "refs/heads/$ref" | head -1 | cut -f1)
+    if [[ -z $sha && $ref =~ ^[0-9a-f]{7,39}$ ]]; then
+        sha=$(gh api "repos/wise-dream/veloren/commits/$ref" --jq .sha 2>/dev/null || true)
+    fi
+    [[ -n $sha ]] || die "cannot resolve '$ref' on GitHub (push it first?)"
+    echo "$sha"
+}
+
+wait_deploy() { # sha
+    local sha=$1
+    echo "waiting for the test server to run ${sha:0:12} (build ~15-25 min if not built yet)..."
+    echo "progress: journalctl -u veloren-test-cd -f"
+    while :; do
+        [[ $(cat "$STATE/deployed_sha" 2>/dev/null) == "$sha" ]] && { echo "deployed ${sha:0:12}"; status; return 0; }
+        [[ $(cat "$STATE/failed_sha" 2>/dev/null) == "$sha" ]] && { echo "FAILED, see: ls -t $ROOT/logs | head -1"; status; return 1; }
+        sleep 10
+    done
+}
+
+status() {
+    local target deployed failed follow
+    target=$(cat "$STATE/target" 2>/dev/null || true)
+    deployed=$(cat "$STATE/deployed_sha" 2>/dev/null || true)
+    failed=$(cat "$STATE/failed_sha" 2>/dev/null || true)
+    follow=$(cat "$STATE/follow_branch" 2>/dev/null || true)
+    echo "target:   ${target:0:12}${follow:+ (following branch $follow)}"
+    echo "running:  ${deployed:0:12} $(docker inspect -f '{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' veloren-test-server 2>/dev/null || echo 'not created')"
+    [[ -n $failed ]] && echo "failed:   ${failed:0:12} (not retried until the target changes or: veloren-test deploy --force)"
+    printf 'protocol: '
+    python3 /opt/veloren/scripts/probe.py 127.0.0.1 "$PORT" --timeout 5 2>&1 | head -3 | tr '\n' ' '; echo
+    echo "connect:  95.216.13.167:$PORT (in the game: Multiplayer -> server address)"
+}
+
+cmd=${1:-status}; shift || true
+case $cmd in
+    deploy)
+        [[ ${1:-} ]] || die "usage: veloren-test deploy <branch|tag|commit> | --force"
+        if [[ $1 == --force ]]; then
+            sha=$(cat "$STATE/target"); rm -f "$STATE/failed_sha"
+        else
+            sha=$(resolve "$1"); rm -f "$STATE/follow_branch"
+            [[ $(cat "$STATE/failed_sha" 2>/dev/null) == "$sha" ]] && rm -f "$STATE/failed_sha"
+        fi
+        echo "$sha" >"$STATE/target.new" && mv "$STATE/target.new" "$STATE/target"
+        systemctl is-active -q veloren-test-cd || systemctl start veloren-test-cd
+        wait_deploy "$sha" ;;
+    follow)
+        [[ ${1:-} ]] || die "usage: veloren-test follow <branch>"
+        resolve "$1" >/dev/null
+        echo "$1" >"$STATE/follow_branch"
+        systemctl is-active -q veloren-test-cd || systemctl start veloren-test-cd
+        echo "following $1: every push is deployed to the test server within ~30 s + build time" ;;
+    unfollow) rm -f "$STATE/follow_branch"; status ;;
+    status) status ;;
+    logs) docker logs -f --tail 100 veloren-test-server ;;
+    stop) dc stop server; echo "stopped (a new deploy starts it again)" ;;
+    start) dc up -d server; status ;;
+    reset)
+        read -r -p "Wipe the test world and characters (configs stay)? [y/N] " a; [[ $a == y ]] || exit 1
+        dc stop server
+        tar -czf "$ROOT/backups/userdata-$(date -u +%Y%m%dT%H%M%SZ)-before-reset.tar.gz" --numeric-owner -C "$ROOT" userdata
+        rm -rf "$ROOT/userdata/server/saves" "$ROOT/userdata/server/rtsim"
+        dc up -d server; echo "world reset; backup in $ROOT/backups" ;;
+    *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac
