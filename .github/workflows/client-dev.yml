@@ -1,6 +1,6 @@
 # Test builds of the game client for development: no release, nothing on the site.
 #
-# Push to `dev` or any `dev/*` branch (or run it by hand for any branch/commit) and get Windows and
+# Push to `dev` or any `dev-*` branch (or run it by hand for any branch/commit) and get Windows and
 # Linux zips as workflow artifacts in ~10-20 minutes. Differences from client-release.yml:
 #   - profile `no_overflow` (optimized, no LTO, incremental) instead of `release-thinlto`: much
 #     faster to build, a bit slower to run;
@@ -14,7 +14,8 @@ name: Client dev build
 
 on:
   push:
-    branches: ["dev", "dev/**"]
+    # `dev-*`, not `dev/*`: a branch `dev/x` cannot exist next to the branch `dev`
+    branches: ["dev", "dev-*"]
   workflow_dispatch:
     inputs:
       ref:

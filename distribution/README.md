@@ -6,7 +6,7 @@ git до архива, который игрок скачивает с сайт�
 | Путь | Что это |
 |---|---|
 | `.github/workflows/client-release.yml` | CI: сборка, проверки, упаковка, GitHub-релиз |
-| `.github/workflows/client-dev.yml` | CI: тестовые сборки из веток `dev`, `dev/*` (без релиза) |
+| `.github/workflows/client-dev.yml` | CI: тестовые сборки из веток `dev`, `dev-*` (без релиза) |
 | `distribution/release.env` | общие настройки: префикс тегов, профиль cargo, фичи, обязательные платформы |
 | `distribution/CHANGELOG.md` | список изменений форка; для стабильной версии раздел обязателен |
 | `distribution/build/` | `version.sh`, `check-binary.sh`, `package.sh`, `mkzip.py`, `release_json.py` |
@@ -266,7 +266,7 @@ veloren-test auth logs | start | stop
 
 ```bash
 veloren-test status                  # что запущено, проверка по протоколу, адрес
-veloren-test deploy dev/new-ui       # ветка, тег или коммит; ждёт результата (сборка ~7 мин)
+veloren-test deploy dev-new-ui       # ветка, тег или коммит; ждёт результата (сборка ~7 мин)
 veloren-test follow dev              # разворачивать каждый новый коммит ветки dev
 veloren-test unfollow
 veloren-test logs | stop | start
@@ -301,7 +301,7 @@ veloren-test reset                   # стереть тестовый мир и
    подхватываются на лету, без перезапуска (фича `hot-reloading`, включена по умолчанию);
    анимации — `--features hot-anim`; отладочный интерфейс egui включён по умолчанию.
 2. **Тестовые сборки в CI** (Windows + Linux, без релиза). `git push origin HEAD:dev` (или ветка
-   `dev/<что-то>`) → workflow «Client dev build» → zip-архивы в артефактах прогона (нужен вход в
+   `dev-<что-то>`; имя `dev/…` невозможно рядом с веткой `dev`) → workflow «Client dev build» → zip-архивы в артефактах прогона (нужен вход в
    GitHub), версия `0.0.0-dev.<хеш>`. Профиль `no_overflow` (без LTO), кеш cargo хранится по
    ветке, поэтому повторные пуши в ту же ветку пересобирают только изменённые крейты игры.
    Новый пуш отменяет незавершённую сборку той же ветки. На Windows видна консоль с логом.
