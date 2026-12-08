@@ -96,6 +96,9 @@ rm -f "$OUT/.run.sh"
 sed -i 's/\x1b\[[0-9;]*m//g' "$OUT/client.log" 2>/dev/null || true
 
 ok=1
+shown() { # a screenshot with something on it: a black screen is a few hundred bytes of PNG
+    [[ -f $1 ]] && (( $(stat -c %s "$1") > 20000 ))
+}
 check() { # description, command...
     local d=$1; shift
     if "$@"; then echo "ok    $d"; else echo "FAIL  $d"; ok=0; fi
@@ -104,11 +107,14 @@ check() { # description, command...
     echo "build: $(unzip -p "$ZIP" BUILD_INFO.json | python3 -I -c 'import json,sys; b=json.load(sys.stdin); print(b["version"], b["platform"], b["commit"][:12])')"
     check "renderer started ($(grep -o 'selected graphics device info.name="[^"]*" info.vendor=[0-9]* info.backend=[A-Za-z0-9]*' "$OUT/client.log" | head -1 | sed 's/info\.//g'))" \
         grep -q 'selected graphics device' "$OUT/client.log"
-    check "no panic" bash -c "! grep -q 'VOXYGEN HAS PANICKED' '$OUT/client.log'"
-    check "main menu screenshot taken" test -s "$OUT/menu.png"
+    # "panicked at" also catches a panic inside the panic hook, which never prints the banner
+    check "no panic" bash -c "! grep -qE 'VOXYGEN HAS PANICKED|panicked at' '$OUT/client.log'"
+    check "main menu on screen" shown "$OUT/menu.png"
     if [[ -n $CONNECT ]]; then
         check "connected to $CONNECT" grep -q 'Connecting Tcp to' "$OUT/client.log"
-        if grep -q 'versions might be incompatible' "$OUT/client.log"; then
+        if ! grep -q 'Connecting Tcp to' "$OUT/client.log"; then
+            echo "FAIL  version check: no connection, nothing to compare"; ok=0
+        elif grep -q 'versions might be incompatible' "$OUT/client.log"; then
             echo "FAIL  version check: $(grep -o 'Server is running.*incompatible' "$OUT/client.log" | head -1)"; ok=0
         else
             echo "ok    version check: client and server report the same commit"
@@ -116,9 +122,10 @@ check() { # description, command...
         check "server handed over to its auth server" grep -q 'Auth Server: Some' "$OUT/client.log"
         if [[ -n ${SMOKE_PASSWORD:-} ]]; then
             check "login accepted, character selection loaded" grep -q 'Initial sync done' "$OUT/client.log"
-            check "character selection screenshot taken" test -s "$OUT/charselect.png"
+            check "character selection on screen" shown "$OUT/charselect.png"
         fi
     fi
     (( ok )) && echo "RESULT: PASS" || echo "RESULT: FAIL"
 } | tee "$OUT/result.txt"
-(( ok ))
+# `ok` changed in the pipeline's subshell, not here: the verdict is the last line
+grep -qx 'RESULT: PASS' "$OUT/result.txt"

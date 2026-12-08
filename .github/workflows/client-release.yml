@@ -107,6 +107,8 @@ jobs:
         shell: bash
     env:
       VELOREN_GIT_VERSION: ${{ needs.prepare.outputs.veloren_git_version }}
+      # Git Bash on Windows must pass it to cargo as is (see client-dev.yml)
+      MSYS2_ENV_CONV_EXCL: VELOREN_GIT_VERSION
       VELOREN_USERDATA_STRATEGY: executable
       PROFILE: ${{ needs.prepare.outputs.cargo_profile }}
       FEATURES: ${{ needs.prepare.outputs.client_features }}

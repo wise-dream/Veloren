@@ -61,7 +61,7 @@ status() {
     [[ -n $failed ]] && echo "failed:   ${failed:0:12} (not retried until the target changes or: veloren-test deploy --force)"
     printf 'protocol: '
     python3 /opt/veloren/scripts/probe.py 127.0.0.1 "$PORT" --timeout 5 2>&1 | head -3 | tr '\n' ' '; echo
-    echo "connect:  95.216.13.167:$PORT (in the game: Multiplayer -> server address)"
+    echo "connect:  95.216.13.167:$PORT (0.2.0+: Change > Test world; 0.1.0: Multiplayer > server address)"
 }
 
 cmd=${1:-status}; shift || true

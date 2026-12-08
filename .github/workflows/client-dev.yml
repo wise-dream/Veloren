@@ -94,13 +94,24 @@ jobs:
         env:
           RUSTFLAGS: ${{ matrix.rustflags }}
           VELOREN_USERDATA_STRATEGY: executable
+          # Git Bash on Windows rewrites a variable that starts with "/" as a path when it starts a
+          # native program: cargo got "C:/Program Files/Git/<hash>/<time>" and the game panicked
+          # at start. A dev version has no tag, so it starts with "/".
+          MSYS2_ENV_CONV_EXCL: VELOREN_GIT_VERSION
         run: |
           cargo build --locked --profile "$PROFILE" -p veloren-voxygen --bin veloren-voxygen \
             --no-default-features --features "$FEATURES"
       - name: Smoke test
         run: |
-          "target/$PROFILE/${{ matrix.exe }}" list-wgpu-backends
-          grep -qaF -- "$VELOREN_GIT_VERSION" "target/$PROFILE/${{ matrix.exe }}"
+          bin="target/$PROFILE/${{ matrix.exe }}"
+          "$bin" list-wgpu-backends
+          grep -qaF -- "$VELOREN_GIT_VERSION" "$bin"
+          # The rewritten version still contains the real one: look for the rewritten form itself
+          if [[ $VELOREN_GIT_VERSION == /* ]] && command -v cygpath >/dev/null &&
+             grep -qaF -- "$(cygpath -m "$VELOREN_GIT_VERSION")" "$bin"; then
+            echo "::error::the version was rewritten as a Windows path: $(cygpath -m "$VELOREN_GIT_VERSION")"
+            exit 1
+          fi
       - name: Package
         run: |
           zip=$(PACKAGE_PROFILE=$PROFILE PACKAGE_FEATURES=$FEATURES \
