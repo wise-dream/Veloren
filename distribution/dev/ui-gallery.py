@@ -5,13 +5,21 @@
 
 MANIFEST:
     {"title": "...", "intro": "...", "links": [{"href": "...", "text": "..."}],
+     "facts": [["Версия", "0.1.1-rc.1"], ["Коммит", "b849444e"], ...],
      "sections": [{"id": "states", "title": "...", "note": "...",
                    "images": [{"src": "/path/shot.png", "caption": "..."}]}]}
 
 Every image becomes a full-size JPEG and a thumbnail, so a gallery of 1440p screenshots stays
-light. The page needs no scripts. Publish by copying OUTDIR to
-/opt/veloren/dist/public/preview/<name>/ (distribution/README.md, "Превью для приёмки").
+light. The page needs no scripts. "facts" (optional) is shown under the title: which build the
+screenshots show.
+
+File names carry a hash of the screenshot (`full/<name>.<hash>.jpg`): a new screenshot is a
+new address, so no browser or proxy can show an old picture under a new page, whatever it has
+cached. The page itself is served with `Cache-Control: no-cache` and is checked on every visit.
+OUTDIR must be empty: publish by replacing /opt/veloren/dist/public/preview/<name>/ with it
+(distribution/README.md, "Превью для приёмки").
 """
+import hashlib
 import html
 import json
 import pathlib
@@ -42,6 +50,10 @@ figure img { display: block; width: 100%; height: auto; }
 figcaption { padding: 8px 12px 10px; font-size: 15px; color: var(--dim); }
 figcaption small { display: block; color: var(--faint); font-size: 13px; }
 figure a:focus-visible { outline: 3px solid var(--sun); outline-offset: 2px; }
+dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; margin: 8px 0 12px;
+  color: var(--dim); }
+dl.facts dt { color: var(--faint); }
+dl.facts dd { margin: 0; }
 """
 
 
@@ -51,6 +63,8 @@ def slug(text):
 
 def main():
     manifest, out = json.load(open(sys.argv[1])), pathlib.Path(sys.argv[2])
+    if out.exists() and any(out.iterdir()):
+        sys.exit(f"{out} is not empty: old pictures would stay next to the new ones")
     (out / "full").mkdir(parents=True, exist_ok=True)
     (out / "thumb").mkdir(parents=True, exist_ok=True)
     esc = html.escape
@@ -64,6 +78,9 @@ def main():
     for para in manifest.get("intro", "").split("\n\n"):
         if para.strip():
             parts.append(f"<p>{esc(para.strip())}</p>")
+    if manifest.get("facts"):
+        parts.append("<dl class='facts'>" + "".join(
+            f"<dt>{esc(k)}</dt><dd>{esc(v)}</dd>" for k, v in manifest["facts"]) + "</dl>")
     nav = [f"<a href='{esc(link['href'])}'>{esc(link['text'])}</a>" for link in manifest.get("links", [])]
     nav += [f"<a href='#{esc(s['id'])}'>{esc(s['title'])}</a>" for s in manifest["sections"]]
     parts.append(f"<nav>{''.join(nav)}</nav></header>")
@@ -79,14 +96,15 @@ def main():
             while name in used:
                 name += "-x"
             used.add(name)
+            file = f"{name}.{hashlib.sha256(src.read_bytes()).hexdigest()[:10]}.jpg"
             image = Image.open(src).convert("RGB")
-            image.save(out / "full" / f"{name}.jpg", quality=90, optimize=True)
+            image.save(out / "full" / file, quality=90, optimize=True)
             w, h = image.size
             thumb = image.resize((THUMB_W, round(h * THUMB_W / w)), Image.LANCZOS)
-            thumb.save(out / "thumb" / f"{name}.jpg", quality=82, optimize=True)
+            thumb.save(out / "thumb" / file, quality=82, optimize=True)
             caption = item.get("caption") or src.stem
             parts.append(
-                f"<figure><a href='full/{name}.jpg'><img src='thumb/{name}.jpg' loading='lazy' "
+                f"<figure><a href='full/{file}'><img src='thumb/{file}' loading='lazy' "
                 f"width='{THUMB_W}' height='{thumb.size[1]}' alt='{esc(caption)}'></a>"
                 f"<figcaption>{esc(caption)}<small>{w}×{h}</small></figcaption></figure>"
             )

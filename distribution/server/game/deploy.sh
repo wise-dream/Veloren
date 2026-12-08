@@ -214,7 +214,8 @@ if image_of "$IMAGE"; then
 else
     # --- source ---------------------------------------------------------------------------------
     [[ -d $SRC/.git ]] || git clone "$REPO_URL" "$SRC"
-    git -C "$SRC" fetch --prune --tags origin
+    # --force: a tag that was moved on GitHub (e.g. a release candidate set again) is updated too
+    git -C "$SRC" fetch --prune --force --tags origin
     git -C "$SRC" cat-file -e "$SHA^{commit}" 2>/dev/null || git -C "$SRC" fetch origin "$SHA"
     [[ $(git -C "$SRC" cat-file -t "$SHA") == commit ]] || fail "${SHA:0:12} is not a commit"
     git -C "$SRC" checkout --force --detach "$SHA"
