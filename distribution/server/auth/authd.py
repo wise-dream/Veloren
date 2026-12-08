@@ -1,32 +1,44 @@
 #!/usr/bin/env python3
-"""Private auth server for Veloren: any nickname + one shared server password.
+"""Private login server of Veldria (a Veloren fork).
 
-Speaks the veloren-auth HTTP API (gitlab.com/veloren/auth), so the OFFICIAL client (Airshipper/Voxygen)
-and the OFFICIAL server image work unchanged:
+Speaks the veloren-auth HTTP API (gitlab.com/veloren/auth), so the game client and the game server
+work unchanged:
+  POST /register         {"username", "password": net_prehash(pw)} -> 201 {"uuid"}             (client, accounts mode)
   POST /generate_token   {"username", "password": net_prehash(pw)} -> {"token": {"unique": u64}}   (client)
   POST /verify           {"token": {"unique": u64}}                -> {"uuid"}                     (game server)
   POST /uuid_to_username {"uuid"}                                  -> {"username"}                 (game server)
   POST /username_to_uuid {"username"}                              -> {"uuid"}                     (admin add)
-  POST /register                                                   -> 403 (no registration needed)
   GET  /health, /ping
 
-Rules:
-  * any name of 3..32 chars [A-Za-z0-9_-] + the shared password -> login (no registration, no whitelist);
-  * names listed as admins can log in ONLY with their personal password (shared password refused);
+Two modes (environment AUTH_MODE):
+  * accounts: every player has an own account, nickname + personal password. The game client creates
+    it (/register); no e-mail, no confirmation, no recovery. A nickname belongs to whoever created it
+    first; the shared password is not used. Lost password: an admin sets a new one (CLI passwd).
+  * shared (default, the 0.1.0 scheme): any free nickname + one shared server password.
+In both modes:
+  * nicknames are 3..32 chars [A-Za-z0-9_-], case-insensitive ("Kamil" and "kamil" are one player);
+  * names listed as admins log in ONLY with their personal password;
   * reserved names (admin, owner, server, ...) that are not admin accounts cannot be used at all;
-  * UUID = uuid5(fixed namespace, lowercase(name)) -> stable forever, case-insensitive
-    ("Kamil" and "kamil" are the same player, displayed with the casing of the first login);
-  * secrets: /data/secrets.json (scrypt of the client prehash, per-entry random salt; never the password),
-    reloaded automatically when the file changes (password change without restart);
+  * UUID = uuid5(fixed namespace, lowercase(name)) -> stable forever, so characters stay bound to the
+    nickname (also across the switch from shared to accounts mode);
+  * the client never sends the password, only net_prehash(password) (argon2i, done by the client);
+    the server stores scrypt(prehash, per-entry random salt), never the prehash itself;
+  * secrets: /data/secrets.json (shared password, admins, reserved names), /data/accounts.json
+    (accounts), both reloaded when the file changes; the CLI and the server lock accounts.json while
+    they change it;
   * rate limits on /generate_token: attempts per IP; failures per IP, per /24 (/64) subnet, per nickname
     (so cycling nicknames does not help); a global failure budget switches to lockdown mode in which only
-    IPs that logged in successfully before (last 30 days) may try; per IP on the other endpoints;
+    IPs that logged in successfully before (last 30 days) may try; on /register: attempts per IP, new
+    accounts per IP, per subnet and overall; per IP on the other endpoints;
   * tokens: random u64, single-use, valid 120 s.
 
-CLI (inside the container): serve | set-shared | add-admin NAME | remove-admin NAME | list | prehash | selftest
+CLI (inside the container): serve | set-shared | add-admin NAME | remove-admin NAME | passwd NAME |
+delete NAME | list | forget NAME | reserve NAME | unreserve NAME | prehash | selftest
 Passwords are read from stdin, never from argv/env.
 """
 import argparse
+import contextlib
+import fcntl
 import getpass
 import hashlib
 import hmac
@@ -43,11 +55,24 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 DATA = os.environ.get("AUTH_DATA", "/data")
 SECRETS = os.path.join(DATA, "secrets.json")
 USERS = os.path.join(DATA, "users.json")
+ACCOUNTS = os.path.join(DATA, "accounts.json")
+ACCOUNTS_LOCK = os.path.join(DATA, "accounts.lock")
+MODE = os.environ.get("AUTH_MODE", "shared")
+if MODE not in ("shared", "accounts"):
+    sys.exit(f"AUTH_MODE must be 'shared' or 'accounts', not {MODE!r}")
 NAMESPACE = uuid.UUID("6f1d3c2a-9b7e-5c41-8a0d-7e2b4f6a1c33")  # fixed forever: changing it changes every UUID
 TRUSTED = os.path.join(DATA, "trusted_ips.json")
 TOKEN_TTL = 120
 TRUST_DAYS = 30
 GLOBAL_FAILS = int(os.environ.get("AUTH_GLOBAL_FAILS", "50"))  # override only for tests
+# New accounts per hour: per IP, per /24 (/64) subnet, overall (then registration pauses for 30 min;
+# logins go on). A test server whose testers share one address may raise the first.
+NEW_PER_IP = int(os.environ.get("AUTH_NEW_ACCOUNTS_PER_IP", "5"))
+NEW_PER_NET = int(os.environ.get("AUTH_NEW_ACCOUNTS_PER_NET", "20"))
+NEW_TOTAL = int(os.environ.get("AUTH_NEW_ACCOUNTS_TOTAL", "60"))
+# Players choose passwords of at least 8 characters; the client checks it (the server sees only the
+# prehash). Passwords that admins type in the CLI are checked here.
+PLAYER_MIN_LEN = 8
 DEFAULT_RESERVED = ["admin", "administrator", "moderator", "mod", "owner", "server", "root", "system",
                     "veloren", "support", "staff", "gm", "console"]
 MAX_BODY = 5 * 1024
@@ -109,8 +134,14 @@ def _write_json(path, obj):
     os.replace(tmp, path)
 
 
+# Each scrypt call takes 16 MiB: at most two at a time, whatever the number of requests.
+KDF_SLOTS = threading.BoundedSemaphore(2)
+
+
 def kdf(prehash_hex, salt_hex):
-    return hashlib.scrypt(prehash_hex.encode(), salt=bytes.fromhex(salt_hex), n=2 ** 14, r=8, p=1, dklen=32).hex()
+    with KDF_SLOTS:
+        return hashlib.scrypt(prehash_hex.encode(), salt=bytes.fromhex(salt_hex), n=2 ** 14, r=8, p=1,
+                              dklen=32).hex()
 
 
 def make_entry(prehash_hex):
@@ -124,6 +155,14 @@ def check_entry(entry, prehash_hex):
 
 def name_ok(name):
     return isinstance(name, str) and 3 <= len(name) <= 32 and all(c in LEGAL for c in name)
+
+
+def prehash_ok(pw):
+    return isinstance(pw, str) and len(pw) == 64 and all(c in "0123456789abcdef" for c in pw)
+
+
+def now_iso():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def player_uuid(name):
@@ -171,6 +210,50 @@ class Store:
             return u, rec["name"]
 
 
+@contextlib.contextmanager
+def accounts_locked():
+    """Exclusive lock of accounts.json between the server and CLI commands (another process)."""
+    with open(ACCOUNTS_LOCK, "a") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+class Accounts:
+    """Player accounts: {lowercase name: {"display", "salt", "hash", "set", "created"}}."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self._mtime = None
+        self.data = {}
+
+    def _stamp(self):
+        try:
+            return os.stat(ACCOUNTS).st_mtime_ns
+        except FileNotFoundError:
+            return None
+
+    def get(self, lname):
+        with self.lock:
+            m = self._stamp()
+            if m != self._mtime:
+                self.data = _read_json(ACCOUNTS, {})
+                self._mtime = m
+            return self.data.get(lname)
+
+    def modify(self, change):
+        """change(accounts) on the current file under the lock; written back unless it returns False."""
+        with self.lock, accounts_locked():
+            data = _read_json(ACCOUNTS, {})
+            result = change(data)
+            if result is not False:
+                _write_json(ACCOUNTS, data)
+            self.data, self._mtime = data, self._stamp()
+            return result
+
+
 # ---------- rate limiting ----------
 class Limiter:
     """Sliding-window counters + temporary blocks, in memory."""
@@ -203,6 +286,7 @@ class Limiter:
 
 
 STORE = Store()
+ACCOUNT = Accounts()
 LIMIT = Limiter()
 TOKENS = {}
 TOKENS_LOCK = threading.Lock()
@@ -245,7 +329,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path in ("/health", "/ping", "/"):
-            ok = bool(STORE.sec().get("shared"))
+            ok = MODE == "accounts" or bool(STORE.sec().get("shared"))
             return self.reply(200 if ok else 503, text="ok" if ok else "shared password not set")
         self.reply(404, text="not found")
 
@@ -264,12 +348,14 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self.reply(400, text="invalid JSON")
         path = self.path.rstrip("/")
-        if path != "/generate_token" and not is_internal(ip):
+        if path not in ("/generate_token", "/register") and not is_internal(ip):
             if LIMIT.blocked_for("api:" + ip) or LIMIT.hit("api:" + ip, 120, 60, 300):
                 return self.reply(429, text="Too many requests, try again later.")
         try:
             if path == "/generate_token":
                 return self.generate_token(ip, data)
+            if path == "/register":
+                return self.register(ip, data)
             if path == "/verify":
                 tok = data.get("token", {})
                 unique = tok.get("unique") if isinstance(tok, dict) else None
@@ -286,8 +372,6 @@ class Handler(BaseHTTPRequestHandler):
                 if not name_ok(name):
                     return self.reply(400, text="Invalid username.")
                 return self.reply(200, {"uuid": player_uuid(name)})
-            if path == "/register":
-                return self.reply(403, text="Registration is not needed: use any nickname and the server password.")
         except Exception as e:  # noqa: BLE001
             log(f"error {path} from {ip}: {type(e).__name__}")
             return self.reply(500, text="internal error")
@@ -308,7 +392,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(429, text="Too many login attempts. Try again in 2 min.")
         if not name_ok(name):
             return self.reply(400, text="Nickname must be 3-32 characters: letters A-Z, digits, '_' or '-'.")
-        if not (isinstance(pw, str) and len(pw) == 64 and all(c in "0123456789abcdef" for c in pw)):
+        if not prehash_ok(pw):
             return self.reply(400, text="Malformed password hash.")
         lname = name.lower()
         left = LIMIT.blocked_for("name:" + lname)
@@ -322,6 +406,14 @@ class Handler(BaseHTTPRequestHandler):
         elif lname in sec.get("reserved", DEFAULT_RESERVED):
             log(f"login REFUSED reserved name={name!r} ip={ip}")
             return self.reply(403, text="This nickname is reserved. Please choose another one.")
+        elif MODE == "accounts":
+            account = ACCOUNT.get(lname)
+            if account is None:
+                # Counts as a failure of the IP (no free probing of names), not of the name
+                LIMIT.hit("fail-ip:" + ip, 5, 600, 900)
+                log(f"login FAIL no account name={name!r} ip={ip}")
+                return self.reply(404, text="No account with this nickname. Create one first.")
+            good, kind = check_entry(account, pw), "account"
         else:
             good, kind = check_entry(sec.get("shared"), pw), "player"
         if not good:
@@ -333,7 +425,8 @@ class Handler(BaseHTTPRequestHandler):
             if LIMIT.hit("global", GLOBAL_FAILS, 600, 1800):      # >50 wrong / 10 min overall -> lockdown 30 min
                 log("LOCKDOWN: global failure budget exceeded, only previously successful IPs may log in")
             log(f"login FAIL {kind} name={name!r} ip={ip}")
-            msg = "Wrong password for this admin account." if kind == "admin" else "Wrong server password."
+            msg = {"admin": "Wrong password for this admin account.", "account": "Wrong password.",
+                   "player": "Wrong server password."}[kind]
             return self.reply(401, text=msg)
         u, display = STORE.seen(name)
         if not is_internal(ip):          # docker-proxy/hairpin sources are never "trusted" for lockdown mode
@@ -347,6 +440,55 @@ class Handler(BaseHTTPRequestHandler):
         LIMIT.clear("fail-ip:" + ip)
         log(f"login OK {kind} name={display!r} uuid={u} ip={ip}")
         return self.reply(200, {"token": {"unique": token}})
+
+    def register(self, ip, data):
+        """A new account: the nickname is free (no account, not an admin, not reserved) -> 201."""
+        if MODE != "accounts":
+            return self.reply(403, text="Accounts are not used on this server: log in with the server password.")
+        name, pw = data.get("username"), data.get("password")
+        net = subnet_of(ip)
+        for key, what in (("reg-try:" + ip, "Too many attempts to create an account"),
+                          ("reg-ip:" + ip, "Too many new accounts from your IP"),
+                          ("reg-net:" + net, "Too many new accounts from your network"),
+                          ("reg-all", "Too many new accounts right now")):
+            left = LIMIT.blocked_for(key)
+            if left:
+                log(f"register BLOCKED ({key.split(':')[0]}) ip={ip} name={name!r} {left}s left")
+                return self.reply(429, text=f"{what}. Try again in {left // 60 + 1} min.")
+        if LIMIT.hit("reg-try:" + ip, 20, 600, 900):      # any attempt: max 20 per 10 min per IP
+            return self.reply(429, text="Too many attempts to create an account. Try again in 15 min.")
+        if not name_ok(name):
+            return self.reply(400, text="Nickname must be 3-32 characters: letters A-Z, digits, '_' or '-'.")
+        if not prehash_ok(pw):
+            return self.reply(400, text="Malformed password hash.")
+        lname = name.lower()
+        sec = STORE.sec()
+        if lname not in sec.get("admins", {}) and lname in sec.get("reserved", DEFAULT_RESERVED):
+            log(f"register REFUSED reserved name={name!r} ip={ip}")
+            return self.reply(403, text="This nickname is reserved. Please choose another one.")
+        taken = "This nickname is already taken. Choose another one or log in."
+        if lname in sec.get("admins", {}) or ACCOUNT.get(lname) is not None:
+            log(f"register REFUSED taken name={name!r} ip={ip}")
+            return self.reply(409, text=taken)
+        entry = make_entry(pw)  # the slow part, outside the lock
+        entry.update(display=name, created=entry["set"])
+
+        def add(accounts):
+            if lname in accounts:
+                return False
+            accounts[lname] = entry
+            return True
+
+        if not ACCOUNT.modify(add):
+            log(f"register REFUSED taken name={name!r} ip={ip}")
+            return self.reply(409, text=taken)
+        # hit() blocks once a count goes over its limit: "- 1" refuses the account after the last allowed one
+        LIMIT.hit("reg-ip:" + ip, NEW_PER_IP - 1, 3600, 3600)
+        LIMIT.hit("reg-net:" + net, NEW_PER_NET - 1, 3600, 3600)
+        if LIMIT.hit("reg-all", NEW_TOTAL - 1, 3600, 1800):
+            log("REGISTRATION PAUSED: too many new accounts in the last hour")
+        log(f"register OK name={name!r} uuid={player_uuid(name)} ip={ip}")
+        return self.reply(201, {"uuid": player_uuid(name)})
 
 
 def read_password(prompt, confirm=True, min_len=12):
@@ -363,8 +505,8 @@ def read_password(prompt, confirm=True, min_len=12):
 
 def main():
     ap = argparse.ArgumentParser(description="Veloren private auth server")
-    ap.add_argument("cmd", choices=["serve", "set-shared", "add-admin", "remove-admin", "list", "prehash", "selftest",
-                                    "forget", "reserve", "unreserve"])
+    ap.add_argument("cmd", choices=["serve", "set-shared", "add-admin", "remove-admin", "passwd", "delete", "list",
+                                    "prehash", "selftest", "forget", "reserve", "unreserve"])
     ap.add_argument("name", nargs="?")
     ap.add_argument("--port", type=int, default=14010)
     a = ap.parse_args()
@@ -381,6 +523,7 @@ def main():
         return
     if a.cmd == "serve":
         STORE.sec()
+        log(f"mode: {MODE}" + (" (own account per player)" if MODE == "accounts" else " (shared server password)"))
         srv = ThreadingHTTPServer(("0.0.0.0", a.port), Handler)
         srv.daemon_threads = True
         cert, key = "/tls/fullchain.pem", "/tls/privkey.pem"
@@ -395,6 +538,31 @@ def main():
         else:
             log(f"listening on :{a.port} (plain HTTP: NOT usable by the official client, TLS cert missing in /tls)")
         srv.serve_forever()
+        return
+
+    if a.cmd == "passwd":  # new password for a player account (creates it if missing): lost passwords
+        if not name_ok(a.name):
+            sys.exit("name must be 3-32 chars [A-Za-z0-9_-]")
+        entry = make_entry(net_prehash(read_password(f"New password for '{a.name}' (min {PLAYER_MIN_LEN} chars): ",
+                                                     min_len=PLAYER_MIN_LEN)))
+
+        def setpw(accounts):
+            old = accounts.get(a.name.lower())
+            entry["display"] = old["display"] if old else a.name
+            entry["created"] = old["created"] if old else entry["set"]
+            accounts[a.name.lower()] = entry
+            return "changed" if old else "created"
+
+        print(f"account '{a.name}': password {ACCOUNT.modify(setpw)} (active immediately; tell the player privately)")
+        if MODE != "accounts":
+            print("note: AUTH_MODE is not 'accounts', so this server does not use player accounts yet")
+        return
+    if a.cmd == "delete":
+        removed = ACCOUNT.modify(lambda accounts: accounts.pop((a.name or "").lower(), None) or False)
+        if not removed:
+            sys.exit(f"no account '{a.name}'")
+        print(f"account '{removed['display']}' deleted: the nickname is free again. Its characters stay bound to the "
+              "nickname: whoever creates it next gets them (remove them in the game first, or reserve the name).")
         return
 
     sec = _read_json(SECRETS, {})
@@ -432,10 +600,16 @@ def main():
         _write_json(SECRETS, sec)
         print("reserved names:", ", ".join(sec["reserved"]))
     elif a.cmd == "list":
-        print(f"shared password: {'set ' + sec['shared']['set'] if sec.get('shared') else 'NOT SET'}")
+        print(f"mode: {MODE}")
+        print(f"shared password: {'set ' + sec['shared']['set'] if sec.get('shared') else 'NOT SET'}"
+              + (" (not used in accounts mode)" if MODE == "accounts" else ""))
         print("reserved names:", ", ".join(sec.get("reserved", DEFAULT_RESERVED)))
         for k, v in sorted(sec["admins"].items()):
             print(f"admin: {v.get('display', k):32s} uuid {player_uuid(k)}  password set {v['set']}")
+        accounts = _read_json(ACCOUNTS, {})
+        print(f"accounts: {len(accounts)}")
+        for k, v in sorted(accounts.items(), key=lambda x: x[1].get("created", "")):
+            print(f"  {v.get('display', k):32s} uuid {player_uuid(k)}  created {v.get('created')}  password set {v['set']}")
         users = _read_json(USERS, {})
         print(f"known players: {len(users)}")
         for u, r in sorted(users.items(), key=lambda x: x[1].get("last_login", "")):
