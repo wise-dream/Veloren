@@ -42,8 +42,9 @@ impl button::Renderer for IcedRenderer {
 
         let block = style.block_for(is_disabled, is_mouse_over, is_pressed);
         let primitive = if let Some(block) = block {
-            let mut primitives = Vec::with_capacity(8);
-            if let Some(ring) = style.focus() {
+            let mut primitives = Vec::with_capacity(9);
+            let ring = style.focus();
+            if let Some(ring) = ring.filter(|r| !r.underline) {
                 primitives.push(super::super::block::focus_outline(
                     bounds,
                     block.notch,
@@ -53,6 +54,14 @@ impl button::Renderer for IcedRenderer {
                 ));
             }
             primitives.extend(super::super::block::block_primitives(bounds, &block));
+            if let Some(ring) = ring.filter(|r| r.underline) {
+                primitives.push(super::super::block::focus_underline(
+                    bounds,
+                    block.notch,
+                    ring.color,
+                    ring.width,
+                ));
+            }
             primitives.push(content);
             Primitive::Group { primitives }
         } else if let Some((handle, color)) = maybe_image {

@@ -84,6 +84,9 @@ pub mod text {
 pub mod size {
     /// Height of text fields and regular buttons
     pub const CONTROL: u16 = 48;
+    /// Height of quiet buttons (links, notice actions, the footer) and of
+    /// mode switches; of text fields too in the compact density
+    pub const CONTROL_COMPACT: u16 = 40;
     /// Height of the primary action
     pub const CTA: u16 = 60;
     /// Corner step of blocks ("voxel" corners)

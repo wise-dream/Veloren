@@ -27,6 +27,8 @@ members = [
     "voxygen/i18n-helpers",
     "world",
 ]
+# Patched dependencies (see [patch] below), not part of the game
+exclude = ["vendor"]
 
 ### PACKAGE ###
 [workspace.package]
@@ -235,6 +237,10 @@ tracing-subscriber = { version = "0.3.22", default-features = false, features = 
 ] }
 vek = { version = "0.17.0", features = ["serde", "mint"] }
 quinn = { version = "0.11" }
+
+# The login client with registration that reports refusals (vendor/authc/README.md)
+[patch."https://gitlab.com/veloren/auth.git"]
+authc = { path = "vendor/authc" }
 
 [patch.crates-io]
 # until next specs release

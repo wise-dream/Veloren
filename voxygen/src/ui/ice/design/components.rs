@@ -116,13 +116,16 @@ fn button_style(kind: ButtonKind, focused: bool) -> style::button::Style {
             BONE,
             BONE,
         ),
+        // No frame of their own, so no ring either: hover lays a soft surface under
+        // the label, keyboard focus colors the label and icon sun and underlines them,
+        // pressing darkens the surface.
         ButtonKind::Quiet => (
             Block::fill(if focused { EARTH_RAISED } else { TRANSPARENT }).notch(n),
             Block::fill(EARTH_RAISED).notch(n),
             Block::fill(EARTH_HIGH).notch(n),
             Block::fill(TRANSPARENT).notch(n),
-            if focused { BONE } else { BONE_DIM },
-            BONE,
+            if focused { SUN } else { BONE_DIM },
+            if focused { SUN } else { BONE },
         ),
     };
     let style = style::button::Style::block(style::button::BlockStates {
@@ -134,20 +137,32 @@ fn button_style(kind: ButtonKind, focused: bool) -> style::button::Style {
     .text_color(iced(fg))
     .hover_text_color(iced(fg_hover))
     .disabled_text_color(iced(BONE_FAINT));
-    if focused {
-        style.focused(focus_ring())
-    } else {
-        style
+    match (focused, kind) {
+        (false, _) => style,
+        (true, ButtonKind::Quiet) => style.focused(focus_underline()),
+        (true, _) => style.focused(focus_ring()),
     }
 }
 
-/// The keyboard focus ring of every control: sun color, set off by a gap of
+/// The keyboard focus ring of framed controls: sun color, set off by a gap of
 /// soil so that it stays visible around sun-colored controls
 pub fn focus_ring() -> style::button::FocusRing {
     style::button::FocusRing {
         color: color::SUN,
         width: size::FOCUS,
         gap: Some((color::SOIL, size::FOCUS_GAP)),
+        underline: false,
+    }
+}
+
+/// The keyboard focus mark of quiet controls (footer, "Back", links, icon
+/// buttons): a sun bar under the label, which is sun-colored too
+pub fn focus_underline() -> style::button::FocusRing {
+    style::button::FocusRing {
+        color: color::SUN,
+        width: size::FOCUS,
+        gap: None,
+        underline: true,
     }
 }
 
@@ -257,7 +272,7 @@ pub fn link_button<'a, M: Clone + 'a>(
     .center_y();
     let button = Button::new(state, content)
         .style(button_style(ButtonKind::Quiet, focused))
-        .height(Length::Units(40))
+        .height(Length::Units(size::CONTROL_COMPACT))
         .padding([0, space::S]);
     match on_press {
         Some(msg) => button.on_press(msg),
@@ -326,6 +341,59 @@ pub fn choice_button<'a, M: Clone + 'a>(
     }
 }
 
+/// One option of a segmented control (see `segmented`)
+pub struct Segment<'a, M> {
+    pub state: &'a mut button::State,
+    pub label: String,
+    pub selected: bool,
+    pub focused: bool,
+    pub on_press: Option<M>,
+}
+
+/// Modes of one form side by side ("Log in" / "New player"): options of a
+/// group (`choice_style`) in one row, so they look and behave like every other
+/// choice of the game. The selected mode has the selection border and a bold
+/// label; each segment takes keyboard focus with the regular ring, outside the
+/// border, so focus and selection never look alike.
+pub fn segmented<'a, M: Clone + 'a>(segments: Vec<Segment<'a, M>>, fonts: &Fonts) -> Element<'a, M> {
+    let buttons = segments
+        .into_iter()
+        .map(|segment| {
+            let font = if segment.selected {
+                &fonts.ui_text_bold
+            } else {
+                &fonts.ui_text
+            };
+            let label = Text::new(segment.label)
+                .font(font.id)
+                .size(font.scale(text::BODY))
+                .horizontal_alignment(HorizontalAlignment::Center)
+                .vertical_alignment(VerticalAlignment::Center);
+            let button = Button::new(
+                segment.state,
+                Container::new(label)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .center_x()
+                    .center_y(),
+            )
+            .style(choice_style(segment.selected, segment.focused))
+            .width(Length::Fill)
+            // Lower than a field: it switches the form, it is not part of what is typed
+            .height(Length::Units(size::CONTROL_COMPACT))
+            .padding([0, space::S]);
+            match segment.on_press {
+                Some(msg) => button.on_press(msg).into(),
+                None => button.into(),
+            }
+        })
+        .collect();
+    Row::with_children(buttons)
+        .spacing(space::XS)
+        .width(Length::Fill)
+        .into()
+}
+
 /// A square quiet button with only an icon (steppers, close). Use only where
 /// the meaning is clear from the context; otherwise give the button a label.
 pub fn icon_button<'a, M: Clone + 'a>(
@@ -359,6 +427,8 @@ pub struct FieldOptions<M> {
     pub password: bool,
     pub invalid: bool,
     pub on_submit: Option<M>,
+    /// The compact density: `CONTROL_COMPACT` high instead of `CONTROL`
+    pub compact: bool,
 }
 
 impl<M> Default for FieldOptions<M> {
@@ -367,6 +437,7 @@ impl<M> Default for FieldOptions<M> {
             password: false,
             invalid: false,
             on_submit: None,
+            compact: false,
         }
     }
 }
@@ -412,7 +483,11 @@ pub fn text_field<'a, M: Clone + 'a>(
                 .notch(size::NOTCH),
         ))
         .width(Length::Fill)
-        .height(Length::Units(size::CONTROL))
+        .height(Length::Units(if options.compact {
+            size::CONTROL_COMPACT
+        } else {
+            size::CONTROL
+        }))
         .padding([0, space::M])
         .center_y()
         .into()
@@ -459,26 +534,33 @@ pub fn labeled_with<'a, M: 'a>(
     let mut col = Column::with_children(vec![label_row, field])
         .spacing(space::XS)
         .width(Length::Fill);
-    match below {
-        Below::Nothing => {},
-        Below::Hint(hint) => col = col.push(caption(hint, fonts)),
-        Below::Error(error) => {
-            col = col.push(
-                Row::with_children(vec![
-                    PixelIcon::new(icons::ERROR, text::CAPTION - 3)
-                        .color(color::EMBER)
-                        .into(),
-                    caption(error, fonts)
-                        .color(color::iced(color::EMBER))
-                        .width(Length::Fill)
-                        .into(),
-                ])
-                .spacing(space::XS)
-                .align_items(Align::Center),
-            )
-        },
+    if let Some(note) = field_note(below, fonts) {
+        col = col.push(note);
     }
     col.into()
+}
+
+/// The hint or error under a field, on its own: for fields side by side that
+/// share one line under them
+pub fn field_note<'a, M: 'a>(below: Below<'_>, fonts: &Fonts) -> Option<Element<'a, M>> {
+    match below {
+        Below::Nothing => None,
+        Below::Hint(hint) => Some(caption(hint, fonts).into()),
+        Below::Error(error) => Some(
+            Row::with_children(vec![
+                PixelIcon::new(icons::ERROR, text::CAPTION - 3)
+                    .color(color::EMBER)
+                    .into(),
+                caption(error, fonts)
+                    .color(color::iced(color::EMBER))
+                    .width(Length::Fill)
+                    .into(),
+            ])
+            .spacing(space::XS)
+            .align_items(Align::Center)
+            .into(),
+        ),
+    }
 }
 
 /// A checkbox: a box and its label; the whole row is clickable.
@@ -686,7 +768,7 @@ pub fn notice_action<'a, M: Clone + 'a>(
         focused,
         Some(on_press),
     )
-    .height(Length::Units(40))
+    .height(Length::Units(size::CONTROL_COMPACT))
     .into()
 }
 

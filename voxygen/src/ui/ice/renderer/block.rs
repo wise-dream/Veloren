@@ -118,3 +118,17 @@ pub fn focus_outline(
     }
     Primitive::Group { primitives: out }
 }
+
+/// A focus bar along the bottom edge inside `bounds`, clear of the stepped
+/// corners, drawn over the block and under the content
+pub fn focus_underline(bounds: Rectangle, notch: f32, color: Rgba<u8>, width: f32) -> Primitive {
+    Primitive::Rectangle {
+        bounds: Rectangle {
+            x: bounds.x + notch,
+            y: bounds.y + bounds.height - width,
+            width: (bounds.width - 2.0 * notch).max(0.0),
+            height: width,
+        },
+        linear_color: linear(color),
+    }
+}

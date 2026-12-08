@@ -4,8 +4,8 @@
 //! SCREEN_STANDARDS.md, "Login screen"; concept B in docs/design/CONCEPTS.md).
 
 use super::{
-    Focus, LoginInfo, Message, Phase, SCALE_CHOICES, States, View,
-    problem::{Problem, ProblemAction},
+    AuthMode, Channel, Focus, LoginInfo, Message, Phase, SCALE_CHOICES, States, View,
+    problem::{Field, Problem, ProblemAction},
 };
 use crate::{
     menu::main::{DetailedInitializationStage, project, status::Availability},
@@ -14,8 +14,8 @@ use crate::{
         ice::{
             Element, IcedRenderer,
             design::{
-                self as ds, Below, ButtonKind, FieldOptions, Tone, color, icons, layout, size,
-                space, text,
+                self as ds, Below, ButtonKind, FieldOptions, Segment, Tone, color, icons, layout,
+                size, space, text,
             },
             style,
             widget::{PixelIcon, image},
@@ -51,6 +51,8 @@ pub struct Data<'d> {
     pub problem: Option<&'d Problem>,
     pub statuses: &'d [Availability],
     pub first_visit: bool,
+    /// The server's login server has player accounts: the form can create one
+    pub accounts: bool,
     pub server_locked: bool,
     pub show_remember: bool,
     pub saved: &'d [String],
@@ -61,6 +63,8 @@ pub struct Data<'d> {
     pub fullscreen: bool,
     pub master_volume: f32,
     pub music_volume: f32,
+    pub effects_volume: f32,
+    pub muted: bool,
     pub client_version: &'d str,
 }
 
@@ -106,9 +110,9 @@ pub fn frame<'a>(
     compact: bool,
 ) -> Element<'a, Message> {
     let (pad_v, pad_h, pad_b) = if compact {
-        (space::L, space::XL + 8, space::S)
+        (space::M, space::XL + 8, space::XS)
     } else {
-        (space::XXXL, layout::PANEL_PAD, space::L)
+        (space::XL, layout::PANEL_PAD, space::L)
     };
     // The panel's padding leaves room on the left for the surface of quiet buttons
     // (footer, "Back"), so that their labels line up with the content; views
@@ -197,7 +201,9 @@ pub fn panel<'a>(
     let States {
         name,
         password,
+        repeat,
         address,
+        modes,
         remember,
         play,
         cancel,
@@ -217,8 +223,10 @@ pub fn panel<'a>(
         lang_next,
         scale,
         display,
+        mute,
         master,
         music,
+        effects,
         ..
     } = st;
 
@@ -237,12 +245,20 @@ pub fn panel<'a>(
             singleplayer,
             credits,
         ),
-        View::Settings => settings_view(
-            ctx, data, back, lang_prev, lang_next, scale, display, master, music,
-        ),
+        View::Settings => settings_view(ctx, data, SettingsStates {
+            back,
+            lang_prev,
+            lang_next,
+            scale,
+            display,
+            mute,
+            volume: [master, music, effects],
+        }),
         _ => home_view(ctx, data, HomeStates {
             name,
             password,
+            repeat,
+            modes,
             remember,
             play,
             cancel,
@@ -264,7 +280,11 @@ fn footer<'a>(
 ) -> Element<'a, Message> {
     let fonts = ctx.fonts;
     let in_settings = matches!(data.view, View::Settings);
-    let footer_height = Length::Units(if ctx.compact { 40 } else { size::CONTROL });
+    let footer_height = Length::Units(if ctx.compact {
+        size::CONTROL_COMPACT
+    } else {
+        size::CONTROL
+    });
     let buttons = Row::with_children(vec![
         ds::button(
             settings,
@@ -303,22 +323,10 @@ fn footer<'a>(
     ])
     .spacing(space::XXS)
     .align_items(Align::Center);
-
-    if ctx.compact {
-        return buttons.into();
-    }
-    Column::with_children(vec![
-        buttons.into(),
-        Container::new(version_caption(ctx, data))
-            .padding([0, space::S])
-            .into(),
-    ])
-    .spacing(space::XXS)
-    .into()
+    buttons.into()
 }
 
-/// "Version 0.2.0": under the footer, or next to the title when the screen is
-/// compact
+/// "Version 0.2.0", at the end of the title row
 fn version_caption(ctx: &Ctx, data: &Data) -> Text<IcedRenderer> {
     ds::caption(
         &ctx.i18n.get_msg_ctx(
@@ -333,6 +341,8 @@ fn version_caption(ctx: &Ctx, data: &Data) -> Text<IcedRenderer> {
 struct HomeStates<'a> {
     name: &'a mut iced::text_input::State,
     password: &'a mut iced::text_input::State,
+    repeat: &'a mut iced::text_input::State,
+    modes: &'a mut [iced::button::State; 2],
     remember: &'a mut iced::button::State,
     play: &'a mut iced::button::State,
     cancel: &'a mut iced::button::State,
@@ -347,9 +357,10 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
     let connecting = matches!(data.phase, Phase::Connecting { .. } | Phase::Trust { .. });
 
     // Title
+    // The version is up by the title, where a row has room: the bottom of the panel is
+    // kept for the form
     let mut col: Vec<Element<'a, Message>> = Vec::new();
     if ctx.compact {
-        // Compact: the version moves up next to the title, where the row has room
         col.push(
             Row::with_children(vec![
                 ds::title(project::NAME, fonts).width(Length::Fill).into(),
@@ -360,14 +371,22 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
             .into(),
         );
     } else {
+        // The version ends the tagline's row: under the title, out of its way
         col.push(
             Column::with_children(vec![
                 ds::display(project::NAME, fonts).into(),
-                Text::new(ctx.t("login-tagline"))
-                    .font(fonts.ui_text.id)
-                    .size(fonts.ui_text.scale(text::LEAD))
-                    .color(color::iced(color::BONE_DIM))
-                    .into(),
+                Row::with_children(vec![
+                    Text::new(ctx.t("login-tagline"))
+                        .font(fonts.ui_text.id)
+                        .size(fonts.ui_text.scale(text::LEAD))
+                        .color(color::iced(color::BONE_DIM))
+                        .width(Length::Fill)
+                        .into(),
+                    version_caption(ctx, data).into(),
+                ])
+                .align_items(Align::Center)
+                .spacing(space::S)
+                .into(),
             ])
             .spacing(space::XXS)
             .into(),
@@ -380,12 +399,12 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
     col.push(
         Space::new(
             Length::Shrink,
-            Length::Units(if ctx.compact { space::M } else { space::XL }),
+            Length::Units(if ctx.compact { space::S } else { space::L }),
         )
         .into(),
     );
 
-    // Server: status, name, description
+    // Server: status and name
     col.push(server_block(
         ctx,
         data,
@@ -396,7 +415,7 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
     col.push(
         Space::new(
             Length::Shrink,
-            Length::Units(if ctx.compact { space::M } else { space::L }),
+            Length::Units(if ctx.compact { space::S } else { space::L }),
         )
         .into(),
     );
@@ -409,6 +428,7 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
 
     // What went wrong or needs attention
     let preset = matches!(target, Target::Preset(_));
+    let creating = data.accounts && data.login.mode == AuthMode::Create;
     let field_error = match data.problem {
         Some(Problem::Field(e)) => Some(e),
         _ => None,
@@ -416,7 +436,7 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
     if let Some(problem) = data.problem.filter(|p| !matches!(p, Problem::Field(_))) {
         let (title, body) = problem.text(ctx.i18n, data.client_version);
         let mut states = [Some(st.notice_a), Some(st.notice_b)].into_iter();
-        let actions = problem
+        let actions: Vec<Element<'a, Message>> = problem
             .actions()
             .iter()
             .enumerate()
@@ -440,10 +460,14 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
                 ))
             })
             .collect();
+        // Compact: a notice with an action is its title and the action (what happened,
+        // what to do); the explanation is left out. One without an action keeps it:
+        // there it is what to do (or a reason, a time).
+        let has_actions = !actions.is_empty();
         col.push(ds::notice(
             problem.tone(),
             &title,
-            body.as_deref(),
+            body.as_deref().filter(|_| !(ctx.compact && has_actions)),
             actions,
             fonts,
             ctx.compact,
@@ -451,7 +475,7 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
         col.push(
             Space::new(
                 Length::Shrink,
-                Length::Units(if ctx.compact { space::S } else { space::L }),
+                Length::Units(if ctx.compact { space::XS } else { space::L }),
             )
             .into(),
         );
@@ -483,23 +507,51 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
             fonts,
             ctx.compact,
         ));
-        col.push(Space::new(Length::Shrink, Length::Units(space::L)).into());
-    } else if data.first_visit && !ctx.compact {
+        col.push(
+            Space::new(
+                Length::Shrink,
+                Length::Units(if ctx.compact { space::XS } else { space::L }),
+            )
+            .into(),
+        );
+    } else if data.first_visit && creating && !ctx.compact {
         col.push(ds::body_dim(&ctx.t("login-first-visit"), fonts).into());
         col.push(Space::new(Length::Shrink, Length::Units(space::L)).into());
     }
     col.push(Space::new(Length::Shrink, Length::Fill).into());
 
-    // Form
-    let name_below = match field_error.filter(|e| e.is_name()) {
+    // Form. It is anchored at the bottom: switching between logging in and creating
+    // an account grows or shrinks it upwards, into the flexible gap; "Play" stays put.
+    let error_of = |field: Field| field_error.filter(|e| e.field() == field);
+    let gap = Length::Units(if ctx.compact { space::XS } else { space::M });
+    if data.accounts {
+        let [login, create] = st.modes;
+        let segment = |state: &'a mut iced::button::State, mode, key: &str, focus| Segment {
+            state,
+            label: ctx.t(key),
+            selected: data.login.mode == mode,
+            focused: ctx.focused(focus),
+            on_press: Some(Message::Mode(mode)),
+        };
+        col.push(ds::segmented(
+            vec![
+                segment(login, AuthMode::Login, "login-mode-login", Focus::Mode(0)),
+                segment(create, AuthMode::Create, "login-mode-create", Focus::Mode(1)),
+            ],
+            fonts,
+        ));
+        col.push(Space::new(Length::Shrink, gap).into());
+    }
+
+    let name_below = match error_of(Field::Name) {
         Some(e) => Some((true, e.text(ctx.i18n))),
         None if ctx.compact => None,
         None => Some((
             false,
-            ctx.t(if preset {
-                "login-name-hint"
-            } else {
-                "login-name-hint-other"
+            ctx.t(match (preset, creating) {
+                (true, true) => "login-name-hint-create",
+                (true, false) => "login-name-hint",
+                (false, _) => "login-name-hint-other",
             }),
         )),
     };
@@ -510,8 +562,9 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
         Message::Username,
         fonts,
         FieldOptions {
-            invalid: field_error.is_some_and(|e| e.is_name()),
+            invalid: error_of(Field::Name).is_some(),
             on_submit: Some(Message::NameSubmitted),
+            compact: ctx.compact,
             ..Default::default()
         },
     );
@@ -521,26 +574,8 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
         below(&name_below),
         fonts,
     ));
-    col.push(
-        Space::new(
-            Length::Shrink,
-            Length::Units(if ctx.compact { space::S } else { space::M }),
-        )
-        .into(),
-    );
+    col.push(Space::new(Length::Shrink, gap).into());
 
-    let password_below = match field_error.filter(|e| !e.is_name()) {
-        Some(e) => Some((true, e.text(ctx.i18n))),
-        None if ctx.compact => None,
-        None => Some((
-            false,
-            ctx.t(if preset {
-                "login-password-hint"
-            } else {
-                "login-password-hint-other"
-            }),
-        )),
-    };
     let password = ds::text_field(
         st.password,
         "",
@@ -549,13 +584,16 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
         fonts,
         FieldOptions {
             password: true,
-            invalid: field_error.is_some_and(|e| !e.is_name()),
-            on_submit: Some(Message::Play),
+            invalid: error_of(Field::Password).is_some(),
+            on_submit: Some(Message::PasswordSubmitted),
+            compact: ctx.compact,
         },
     );
-    // "Remember" sits on the password's label row: it is about the password and
-    // costs no row
-    let remember = data.show_remember.then(|| {
+    // "Remember" is shown when logging in, on the password's label row. A new account
+    // goes without it: the pair of fields has no label row wide enough, and a row of its
+    // own does not fit the height budget. It is one setting for every mode, so what the
+    // player chose stays in force.
+    let remember = (data.show_remember && !creating).then(|| {
         ds::checkbox(
             st.remember,
             data.login.use_secure_service,
@@ -565,29 +603,83 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
             Some(Message::Remember(!data.login.use_secure_service)),
         )
     });
-    col.push(ds::labeled_with(
-        &ctx.t(if preset {
-            "login-password"
-        } else {
-            "login-password-other"
-        }),
-        remember,
-        password,
-        below(&password_below),
-        fonts,
-    ));
+    if creating {
+        // A new password is typed twice, the two fields side by side (one row
+        // less), with one line under both: the error of either, or the rules.
+        let repeat = ds::text_field(
+            st.repeat,
+            "",
+            &data.login.repeat,
+            Message::Repeat,
+            fonts,
+            FieldOptions {
+                password: true,
+                invalid: error_of(Field::Repeat).is_some(),
+                on_submit: Some(Message::Play),
+                compact: ctx.compact,
+            },
+        );
+        col.push(
+            Row::with_children(vec![
+                ds::labeled(&ctx.t("login-password"), password, Below::Nothing, fonts),
+                ds::labeled(&ctx.t("login-repeat"), repeat, Below::Nothing, fonts),
+            ])
+            .spacing(space::S)
+            .into(),
+        );
+        // The rules stay even when the screen is short: "cannot be recovered" is said
+        // nowhere else
+        let note = match error_of(Field::Password).or(error_of(Field::Repeat)) {
+            Some(e) => (true, e.text(ctx.i18n)),
+            None => (false, ctx.t("login-password-hint-create")),
+        };
+        if let Some(note) = ds::field_note(below(&Some(note)), fonts) {
+            col.push(Space::new(Length::Shrink, Length::Units(space::XS)).into());
+            col.push(note);
+        }
+    } else {
+        let password_below = match error_of(Field::Password) {
+            Some(e) => Some((true, e.text(ctx.i18n))),
+            None if ctx.compact => None,
+            None => Some((
+                false,
+                ctx.t(if preset {
+                    "login-password-hint"
+                } else {
+                    "login-password-hint-other"
+                }),
+            )),
+        };
+        // "Remember" sits on the password's label row: it is about the password and
+        // costs no row
+        col.push(ds::labeled_with(
+            &ctx.t(if preset {
+                "login-password"
+            } else {
+                "login-password-other"
+            }),
+            remember,
+            password,
+            below(&password_below),
+            fonts,
+        ));
+    }
 
     col.push(
         Space::new(
             Length::Shrink,
-            Length::Units(if ctx.compact { space::M } else { space::L }),
+            Length::Units(if ctx.compact { space::S } else { space::L }),
         )
         .into(),
     );
     let play = ds::wide_button(
         st.play,
         ButtonKind::Primary,
-        &ctx.t("login-play"),
+        &ctx.t(if creating {
+            "login-create"
+        } else {
+            "login-play"
+        }),
         None,
         fonts,
         ctx.focused(Focus::Play),
@@ -595,7 +687,7 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
     );
     col.push(
         if ctx.compact {
-            play.height(Length::Units(size::CONTROL + space::XXS))
+            play.height(Length::Units(size::CONTROL))
         } else {
             play
         }
@@ -657,27 +749,21 @@ fn server_block<'a>(
     connecting: bool,
 ) -> Element<'a, Message> {
     let fonts = ctx.fonts;
-    let (name, description) = match target {
-        Target::Preset(i) => {
-            let id = project::PRESETS[*i].id;
-            (
-                ctx.t(&format!("login-server-{id}-name")),
-                ctx.t(&format!("login-server-{id}-description")),
-            )
-        },
-        Target::Custom(address) => (ctx.t("login-server-custom-name"), address.clone()),
-        Target::Singleplayer => (
-            ctx.t("login-server-singleplayer-name"),
-            ctx.t("login-server-singleplayer-description"),
-        ),
+    let name = match target {
+        Target::Preset(i) => ctx.t(&format!("login-server-{}-name", project::PRESETS[*i].id)),
+        Target::Custom(_) => ctx.t("login-server-custom-name"),
+        Target::Singleplayer => ctx.t("login-server-singleplayer-name"),
     };
 
+    // Above the name: the status of a project server, the address of another one. The
+    // line keeps its height whatever it says, so nothing moves when the status arrives.
+    // What a project server is like is told in the server list, one click away: the
+    // panel needs the height for the form.
     let mut col: Vec<Element<'a, Message>> = Vec::new();
-    // The status line keeps its height whatever it says, so nothing moves when it
-    // arrives.
-    let status: Element<'a, Message> = match preset_status(data, target) {
-        Some(availability) => status_line(ctx, availability),
-        None => Space::new(Length::Shrink, Length::Shrink).into(),
+    let status: Element<'a, Message> = match (preset_status(data, target), target) {
+        (Some(availability), _) => status_line(ctx, availability),
+        (None, Target::Custom(address)) => ds::caption(address, fonts).into(),
+        (None, _) => Space::new(Length::Shrink, Length::Shrink).into(),
     };
     col.push(
         Container::new(status)
@@ -705,10 +791,6 @@ fn server_block<'a>(
             .spacing(space::S)
             .into(),
     );
-    // Compact: name and status are enough to know where you are going
-    if !ctx.compact {
-        col.push(ds::body_dim(&description, fonts).into());
-    }
     Column::with_children(col).spacing(space::XXS).into()
 }
 
@@ -722,7 +804,8 @@ fn progress_block<'a>(
         Phase::Connecting { stage, retry, .. } => (Some(stage), *retry),
         _ => (None, None),
     };
-    let (stage_text, fraction) = stage_text(ctx, stage, retry);
+    let creating = data.accounts && data.login.mode == AuthMode::Create;
+    let (stage_text, fraction) = stage_text(ctx, stage, retry, creating);
 
     let mut col: Vec<Element<'a, Message>> = Vec::new();
     if !matches!(target(data), Target::Singleplayer) && !data.login.username.is_empty() {
@@ -773,6 +856,7 @@ fn stage_text(
     ctx: &Ctx,
     stage: Option<&DetailedInitializationStage>,
     retry: Option<(u32, u32)>,
+    creating: bool,
 ) -> (String, Option<f32>) {
     if let Some((attempt, total)) = retry
         && matches!(
@@ -805,6 +889,7 @@ fn stage_text(
                 ClientInitStage::ConnectionEstablish => "login-stage-connecting",
                 ClientInitStage::WatingForServerVersion
                 | ClientInitStage::ServerVersionArrived(_) => "login-stage-version",
+                ClientInitStage::Authentication if creating => "login-stage-create",
                 ClientInitStage::Authentication => "login-stage-auth",
                 ClientInitStage::LoadingInitData => "login-stage-loading",
                 ClientInitStage::StartingClient => "login-stage-starting",
@@ -967,6 +1052,7 @@ fn servers_view<'a>(
         fonts,
         FieldOptions {
             on_submit: Some(Message::UseAddress),
+            compact: ctx.compact,
             ..Default::default()
         },
     );
@@ -1064,24 +1150,47 @@ fn sub_header<'a>(
 // ---------------------------------------------------------------------------------------------
 // Settings
 
-fn settings_view<'a>(
-    ctx: &Ctx,
-    data: &Data,
+struct SettingsStates<'a> {
     back: &'a mut iced::button::State,
     lang_prev: &'a mut iced::button::State,
     lang_next: &'a mut iced::button::State,
     scale: &'a mut [iced::button::State; SCALE_CHOICES.len()],
     display: &'a mut [iced::button::State; 2],
-    master: &'a mut [iced::button::State; 2],
-    music: &'a mut [iced::button::State; 2],
-) -> Element<'a, Message> {
+    mute: &'a mut iced::button::State,
+    /// Down and up buttons of the master, music and effects volume
+    volume: [&'a mut [iced::button::State; 2]; 3],
+}
+
+fn settings_view<'a>(ctx: &Ctx, data: &Data, st: SettingsStates<'a>) -> Element<'a, Message> {
     let fonts = ctx.fonts;
     let gap = Length::Units(if ctx.compact { space::M } else { space::L });
-    let mut col: Vec<Element<'a, Message>> = vec![sub_header(ctx, back, "login-settings-title")];
+    let mut col: Vec<Element<'a, Message>> =
+        vec![sub_header(ctx, st.back, "login-settings-title")];
     let inner = |content: Vec<Element<'a, Message>>| -> Element<'a, Message> {
         Container::new(Column::with_children(content).spacing(space::XS))
             .padding([0, 0, 0, INDENT])
             .into()
+    };
+    // A setting with one control: its label above it, or beside it when the
+    // screen is short
+    let setting = |key: &str, control: Element<'a, Message>| -> Element<'a, Message> {
+        let label = ds::label(&ctx.t(key), fonts);
+        if ctx.compact {
+            Container::new(
+                Row::with_children(vec![
+                    label.width(Length::FillPortion(2)).into(),
+                    Container::new(control)
+                        .width(Length::FillPortion(3))
+                        .into(),
+                ])
+                .spacing(space::S)
+                .align_items(Align::Center),
+            )
+            .padding([0, 0, 0, INDENT])
+            .into()
+        } else {
+            inner(vec![label.into(), control])
+        }
     };
 
     // Language
@@ -1090,12 +1199,12 @@ fn settings_view<'a>(
         .and_then(|i| data.languages.get(i))
         .map_or_else(String::new, |l| l.language_name.clone());
     col.push(Space::new(Length::Shrink, gap).into());
-    col.push(inner(vec![
-        ds::label(&ctx.t("login-settings-language"), fonts).into(),
+    col.push(setting(
+        "login-settings-language",
         stepper(
             ctx,
-            lang_prev,
-            lang_next,
+            st.lang_prev,
+            st.lang_next,
             &language,
             Focus::LangPrev,
             Focus::LangNext,
@@ -1104,11 +1213,12 @@ fn settings_view<'a>(
             icons::CHEVRON_LEFT,
             icons::CHEVRON,
         ),
-    ]));
+    ));
 
     // Interface size
     col.push(Space::new(Length::Shrink, gap).into());
-    let choices = scale
+    let choices = st
+        .scale
         .iter_mut()
         .enumerate()
         .map(|(i, state)| {
@@ -1158,61 +1268,67 @@ fn settings_view<'a>(
 
     // Display
     col.push(Space::new(Length::Shrink, gap).into());
-    let [windowed, fullscreen] = display;
-    col.push(inner(vec![
-        ds::label(&ctx.t("login-settings-display"), fonts).into(),
+    let [windowed, fullscreen] = st.display;
+    let display_choice = |state: &'a mut iced::button::State,
+                          key: &str,
+                          selected: bool,
+                          i: usize,
+                          full: bool|
+     -> Element<'a, Message> {
+        ds::choice_button(
+            state,
+            Container::new(ds::body(&ctx.t(key), fonts))
+                .width(Length::Fill)
+                .center_x()
+                .into(),
+            selected,
+            ctx.focused(Focus::Display(i)),
+            Some(Message::Fullscreen(full)),
+        )
+        .width(Length::Fill)
+        .into()
+    };
+    col.push(setting(
+        "login-settings-display",
         Row::with_children(vec![
-            ds::choice_button(
-                windowed,
-                Container::new(ds::body(&ctx.t("login-settings-windowed"), fonts))
-                    .width(Length::Fill)
-                    .center_x()
-                    .into(),
-                !data.fullscreen,
-                ctx.focused(Focus::Display(0)),
-                Some(Message::Fullscreen(false)),
-            )
-            .width(Length::Fill)
-            .into(),
-            ds::choice_button(
-                fullscreen,
-                Container::new(ds::body(&ctx.t("login-settings-fullscreen"), fonts))
-                    .width(Length::Fill)
-                    .center_x()
-                    .into(),
-                data.fullscreen,
-                ctx.focused(Focus::Display(1)),
-                Some(Message::Fullscreen(true)),
-            )
-            .width(Length::Fill)
-            .into(),
+            display_choice(windowed, "login-settings-windowed", !data.fullscreen, 0, false),
+            display_choice(fullscreen, "login-settings-fullscreen", data.fullscreen, 1, true),
         ])
         .spacing(space::XS)
         .into(),
-    ]));
+    ));
 
-    // Volume
+    // Sound: "Sound off" on the section's label row, then the volumes. While the sound
+    // is off the volumes stay adjustable, their values faint.
     col.push(Space::new(Length::Shrink, gap).into());
-    let [master_down, master_up] = master;
-    let [music_down, music_up] = music;
-    col.push(inner(vec![
-        volume_row(
-            ctx,
-            "login-settings-master",
-            data.master_volume,
-            master_down,
-            master_up,
-            false,
-        ),
-        volume_row(
-            ctx,
-            "login-settings-music",
-            data.music_volume,
-            music_down,
-            music_up,
-            true,
-        ),
-    ]));
+    let mute = ds::checkbox(
+        st.mute,
+        data.muted,
+        &ctx.t("login-settings-mute"),
+        fonts,
+        ctx.focused(Focus::Mute),
+        Some(Message::Mute(!data.muted)),
+    );
+    let [master, music, effects] = st.volume;
+    let mut sound = vec![
+        Row::with_children(vec![
+            ds::label(&ctx.t("login-settings-sound"), fonts)
+                .width(Length::Fill)
+                .into(),
+            mute,
+        ])
+        .align_items(Align::Center)
+        .spacing(space::S)
+        .into(),
+    ];
+    for (channel, key, volume, states) in [
+        (Channel::Master, "login-settings-master", data.master_volume, master),
+        (Channel::Music, "login-settings-music", data.music_volume, music),
+        (Channel::Effects, "login-settings-effects", data.effects_volume, effects),
+    ] {
+        sound.push(volume_row(ctx, key, volume, data.muted, states, channel));
+    }
+    col.push(inner(sound));
 
     col.push(Space::new(Length::Shrink, Length::Fill).into());
     if !ctx.compact {
@@ -1273,41 +1389,40 @@ fn volume_row<'a>(
     ctx: &Ctx,
     label_key: &str,
     volume: f32,
-    down: &'a mut iced::button::State,
-    up: &'a mut iced::button::State,
-    music: bool,
+    muted: bool,
+    states: &'a mut [iced::button::State; 2],
+    channel: Channel,
 ) -> Element<'a, Message> {
     let fonts = ctx.fonts;
     let percent = (volume * 100.0).round() as i32;
-    let (down_focus, up_focus) = if music {
-        (Focus::Music(0), Focus::Music(1))
-    } else {
-        (Focus::Master(0), Focus::Master(1))
-    };
+    let [down, up] = states;
     Row::with_children(vec![
-        ds::label(&ctx.t(label_key), fonts)
-            .color(color::iced(color::BONE))
+        ds::body(&ctx.t(label_key), fonts)
             .width(Length::Fill)
             .into(),
         ds::icon_button(
             down,
             icons::MINUS,
-            ctx.focused(down_focus),
-            (percent > 0).then_some(Message::Volume { music, delta: -1 }),
+            ctx.focused(Focus::Volume(channel, 0)),
+            (percent > 0).then_some(Message::Volume { channel, delta: -1 }),
         )
         .into(),
         Text::new(format!("{percent}%"))
             .font(fonts.ui_text_bold.id)
             .size(fonts.ui_text_bold.scale(text::BODY))
-            .color(color::iced(color::BONE))
+            .color(color::iced(if muted {
+                color::BONE_FAINT
+            } else {
+                color::BONE
+            }))
             .width(Length::Units(64))
             .horizontal_alignment(HorizontalAlignment::Center)
             .into(),
         ds::icon_button(
             up,
             icons::PLUS,
-            ctx.focused(up_focus),
-            (percent < 100).then_some(Message::Volume { music, delta: 1 }),
+            ctx.focused(Focus::Volume(channel, 1)),
+            (percent < 100).then_some(Message::Volume { channel, delta: 1 }),
         )
         .into(),
     ])

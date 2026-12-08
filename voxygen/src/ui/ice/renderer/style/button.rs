@@ -2,12 +2,15 @@ use super::{super::super::widget::image, container::Block};
 use iced::Color;
 use vek::Rgba;
 
-/// How a focused button is outlined
+/// How a focused button is marked: a ring around it, or a bar along its
+/// bottom edge (`underline`, for quiet buttons that have no frame of their own)
 #[derive(Clone, Copy)]
 pub struct FocusRing {
     pub color: Rgba<u8>,
     pub width: f32,
+    /// Ring only: color and width of the gap between ring and button
     pub gap: Option<(Rgba<u8>, f32)>,
+    pub underline: bool,
 }
 
 /// Design system button surfaces per interaction state

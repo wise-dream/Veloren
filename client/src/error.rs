@@ -17,6 +17,8 @@ pub enum Error {
     NotOnWhitelist,
     AuthErr(String),
     AuthClientError(AuthClientError),
+    /// The login server did not create the account (name taken, reserved, ...)
+    RegisterFailed(AuthClientError),
     AuthServerUrlInvalid(String),
     AuthServerNotTrusted,
     CredentialsNotProvided,

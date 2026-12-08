@@ -12,6 +12,9 @@ use crate::{Error, addr};
 pub enum Credentials {
     UsernamePassword(String, String),
     Username(String),
+    /// Create an account with this name and password on the server's login
+    /// server, then log in with it
+    NewAccount(String, String),
 }
 
 pub trait CredentialProvider {
@@ -80,30 +83,53 @@ pub(crate) async fn resolve_token_or_username(
     match credentials {
         Credentials::Username(username) => Ok(username),
         Credentials::UsernamePassword(username, password) => match &trusted_auth_provider {
+            Some(addr) => Ok(auth_client(addr)?
+                .sign_in(username, password)
+                .await?
+                .serialize()),
+            None => Ok(username),
+        },
+        Credentials::NewAccount(username, password) => match &trusted_auth_provider {
             Some(addr) => {
-                let (scheme, authority) = match addr.split_once("://") {
-                    Some((s, a)) => (s, a),
-                    None => return Err(Error::AuthServerUrlInvalid(addr.to_string())),
-                };
-
-                let scheme = match scheme.parse::<authc::Scheme>() {
-                    Ok(s) => s,
-                    Err(_) => return Err(Error::AuthServerUrlInvalid(addr.to_string())),
-                };
-
-                let authority = match authority.parse::<authc::Authority>() {
-                    Ok(a) => a,
-                    Err(_) => return Err(Error::AuthServerUrlInvalid(addr.to_string())),
-                };
-
-                Ok(authc::AuthClient::new(scheme, authority)?
-                    .sign_in(username, password)
-                    .await?
-                    .serialize())
+                let client = auth_client(addr)?;
+                match client.register(&username, &password).await {
+                    Ok(()) => {},
+                    // The name is taken: perhaps by this player, in an earlier attempt that
+                    // created the account and then failed (e.g. the server was full). The same
+                    // password logs in then; otherwise the name is someone else's.
+                    Err(authc::AuthClientError::ServerError(409, body)) => {
+                        return match client.sign_in(&username, &password).await {
+                            Ok(token) => Ok(token.serialize()),
+                            Err(authc::AuthClientError::ServerError(401, _)) => Err(
+                                Error::RegisterFailed(authc::AuthClientError::ServerError(409, body)),
+                            ),
+                            Err(e) => Err(e.into()),
+                        };
+                    },
+                    Err(e) => return Err(Error::RegisterFailed(e)),
+                }
+                Ok(client.sign_in(username, password).await?.serialize())
             },
+            // A server without a login server: there is no account to create
             None => Ok(username),
         },
     }
+}
+
+fn auth_client(addr: &str) -> Result<authc::AuthClient, Error> {
+    let (scheme, authority) = match addr.split_once("://") {
+        Some((s, a)) => (s, a),
+        None => return Err(Error::AuthServerUrlInvalid(addr.to_string())),
+    };
+    let scheme = match scheme.parse::<authc::Scheme>() {
+        Ok(s) => s,
+        Err(_) => return Err(Error::AuthServerUrlInvalid(addr.to_string())),
+    };
+    let authority = match authority.parse::<authc::Authority>() {
+        Ok(a) => a,
+        Err(_) => return Err(Error::AuthServerUrlInvalid(addr.to_string())),
+    };
+    Ok(authc::AuthClient::new(scheme, authority)?)
 }
 
 pub(crate) async fn connect_quic(

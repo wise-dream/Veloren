@@ -35,7 +35,7 @@ use common::assets::{AssetExt, Image, Ron};
 use credentialstore::CredentialStatus;
 use i18n::{LanguageMetadata, LocalizationHandle};
 use iced::{Container, Length, button, text_input};
-use problem::{FieldError, Problem, ProblemAction};
+use problem::{Field, FieldError, Problem, ProblemAction};
 use rand::{rng, seq::IndexedRandom};
 use std::{sync::Arc, time::Duration};
 use tokio::runtime::Runtime;
@@ -146,14 +146,40 @@ pub enum Event {
     SetUiScale(ScaleMode),
     SetFullscreen(bool),
     SetVolume {
-        music: bool,
+        channel: Channel,
         volume: f32,
     },
+    /// Sound off (`true`) or on
+    SetMuted(bool),
+}
+
+/// Volume controls of the settings view
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Channel {
+    Master,
+    Music,
+    Effects,
+}
+
+/// Shortest password of a new account. The login server sees only a hash of
+/// the password, so the client checks this (docs/design/ACCOUNTS.md).
+pub const PASSWORD_MIN: usize = 8;
+
+/// What the login form does on a server with player accounts
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AuthMode {
+    /// Log in to an existing account
+    Login,
+    /// Create an account, then log in
+    Create,
 }
 
 pub struct LoginInfo {
     pub username: String,
     pub password: String,
+    /// "Repeat password" of a new account
+    pub repeat: String,
+    pub mode: AuthMode,
     pub server: String,
     /// Text of the address field in the server view
     pub server_draft: String,
@@ -199,8 +225,10 @@ pub enum Focus {
     ChangeServer,
     NoticeA,
     NoticeB,
+    Mode(usize),
     Name,
     Password,
+    Repeat,
     Remember,
     Play,
     Cancel,
@@ -219,8 +247,8 @@ pub enum Focus {
     LangNext,
     Scale(usize),
     Display(usize),
-    Master(usize),
-    Music(usize),
+    Mute,
+    Volume(Channel, usize),
     TrustCancel,
     TrustAccept,
 }
@@ -229,7 +257,9 @@ pub enum Focus {
 pub struct States {
     name: text_input::State,
     password: text_input::State,
+    repeat: text_input::State,
     address: text_input::State,
+    modes: [button::State; 2],
     remember: button::State,
     play: button::State,
     cancel: button::State,
@@ -249,8 +279,10 @@ pub struct States {
     lang_next: button::State,
     scale: [button::State; SCALE_CHOICES.len()],
     display: [button::State; 2],
+    mute: button::State,
     master: [button::State; 2],
     music: [button::State; 2],
+    effects: [button::State; 2],
 }
 
 /// Buttons of the login server dialog, apart from the panel's
@@ -264,8 +296,11 @@ struct DialogStates {
 pub enum Message {
     Username(String),
     Password(String),
+    Repeat(String),
     Address(String),
+    Mode(AuthMode),
     NameSubmitted,
+    PasswordSubmitted,
     Play,
     CancelConnect,
     ProblemAction(ProblemAction),
@@ -283,9 +318,10 @@ pub enum Message {
     UiScale(usize),
     Fullscreen(bool),
     Volume {
-        music: bool,
+        channel: Channel,
         delta: i32,
     },
+    Mute(bool),
     TrustAccept,
     TrustDecline,
     #[cfg(feature = "singleplayer")]
@@ -308,6 +344,8 @@ struct Shown {
     fullscreen: bool,
     master_volume: f32,
     music_volume: f32,
+    effects_volume: f32,
+    muted: bool,
     language: Option<usize>,
 }
 
@@ -355,16 +393,22 @@ impl Controls {
     ) -> Self {
         let credits = Ron::<Credits>::load_expect_cloned("credits").into_inner();
         let server_locked = server.is_some();
+        let first_visit = settings.networking.username.trim().is_empty();
         let login_info = LoginInfo {
             username: settings.networking.username.clone(),
             password: String::new(),
+            repeat: String::new(),
+            // Someone without a name yet most likely has no account either
+            mode: if first_visit {
+                AuthMode::Create
+            } else {
+                AuthMode::Login
+            },
             server: server.unwrap_or_else(|| settings.networking.default_server.clone()),
             server_draft: String::new(),
             use_secure_service: settings.interface.use_secure_service,
             secure_service_status: CredentialStatus::Disabled,
         };
-        let first_visit = login_info.username.trim().is_empty();
-
         let mut controls = Self {
             fonts,
             imgs,
@@ -413,6 +457,7 @@ impl Controls {
         for (field, state) in [
             (Focus::Name, &mut st.name),
             (Focus::Password, &mut st.password),
+            (Focus::Repeat, &mut st.repeat),
             (Focus::Address, &mut st.address),
         ] {
             if target == Some(field) {
@@ -442,6 +487,8 @@ impl Controls {
             fullscreen: settings.graphics.fullscreen.enabled,
             master_volume: settings.audio.master_volume.volume,
             music_volume: settings.audio.music_volume.volume,
+            effects_volume: settings.audio.sfx_volume.volume,
+            muted: settings.audio.master_volume.muted,
             language: languages
                 .iter()
                 .position(|l| l.language_identifier == settings.language.selected_language),
@@ -476,8 +523,14 @@ impl Controls {
                         None => self.version_notice_shown() as usize,
                     };
                     order.extend([Focus::NoticeA, Focus::NoticeB].into_iter().take(actions));
+                    if self.accounts() {
+                        order.extend([Focus::Mode(0), Focus::Mode(1)]);
+                    }
                     order.extend([Focus::Name, Focus::Password]);
-                    if self.show_remember() {
+                    // "Remember" is on the login form only (login.rs)
+                    if self.creating() {
+                        order.push(Focus::Repeat);
+                    } else if self.show_remember() {
                         order.push(Focus::Remember);
                     }
                     order.push(Focus::Play);
@@ -503,14 +556,10 @@ impl Controls {
                         .filter(|i| fits[*i])
                         .map(Focus::Scale),
                 );
-                order.extend([
-                    Focus::Display(0),
-                    Focus::Display(1),
-                    Focus::Master(0),
-                    Focus::Master(1),
-                    Focus::Music(0),
-                    Focus::Music(1),
-                ]);
+                order.extend([Focus::Display(0), Focus::Display(1), Focus::Mute]);
+                for channel in [Channel::Master, Channel::Music, Channel::Effects] {
+                    order.extend([Focus::Volume(channel, 0), Focus::Volume(channel, 1)]);
+                }
             },
             _ => return order,
         }
@@ -525,6 +574,11 @@ impl Controls {
     fn focus_message(&self, focus: Focus, shown: &Shown) -> Option<Message> {
         Some(match focus {
             Focus::ChangeServer => Message::ShowServers,
+            Focus::Mode(i) => Message::Mode(if i == 0 {
+                AuthMode::Login
+            } else {
+                AuthMode::Create
+            }),
             Focus::NoticeA | Focus::NoticeB => {
                 let i = (focus == Focus::NoticeB) as usize;
                 match &self.problem {
@@ -552,17 +606,14 @@ impl Controls {
             Focus::LangNext => Message::Language(1),
             Focus::Scale(i) => Message::UiScale(i),
             Focus::Display(i) => Message::Fullscreen(i == 1),
-            Focus::Master(i) => Message::Volume {
-                music: false,
-                delta: if i == 0 { -1 } else { 1 },
-            },
-            Focus::Music(i) => Message::Volume {
-                music: true,
+            Focus::Mute => Message::Mute(!shown.muted),
+            Focus::Volume(channel, i) => Message::Volume {
+                channel,
                 delta: if i == 0 { -1 } else { 1 },
             },
             Focus::TrustCancel => Message::TrustDecline,
             Focus::TrustAccept => Message::TrustAccept,
-            Focus::Name | Focus::Password | Focus::Address => return None,
+            Focus::Name | Focus::Password | Focus::Repeat | Focus::Address => return None,
         })
     }
 
@@ -579,6 +630,13 @@ impl Controls {
                 && status.same_build_as_client() == Some(false)
                 && status.version().is_some())
     }
+
+    /// Is the server's login server one of the project's, with player
+    /// accounts? Only there the form offers to create an account.
+    fn accounts(&self) -> bool { project::preset_for(&self.login_info.server).is_some() }
+
+    /// Does "Play" create an account?
+    fn creating(&self) -> bool { self.accounts() && self.login_info.mode == AuthMode::Create }
 
     fn show_remember(&self) -> bool {
         self.login_info.secure_service_status > CredentialStatus::Disabled
@@ -603,6 +661,7 @@ impl Controls {
         for (field, state) in [
             (Focus::Name, &self.states.name),
             (Focus::Password, &self.states.password),
+            (Focus::Repeat, &self.states.repeat),
             (Focus::Address, &self.states.address),
         ] {
             if state.is_focused() && self.focus.current() != Some(field) {
@@ -659,6 +718,7 @@ impl Controls {
             problem: self.problem.as_ref(),
             statuses: &self.statuses,
             first_visit: self.first_visit,
+            accounts: self.accounts(),
             server_locked: self.server_locked,
             show_remember: self.login_info.secure_service_status > CredentialStatus::Disabled,
             saved: &shown.saved,
@@ -675,6 +735,8 @@ impl Controls {
             fullscreen: shown.fullscreen,
             master_volume: shown.master_volume,
             music_volume: shown.music_volume,
+            effects_volume: shown.effects_volume,
+            muted: shown.muted,
             client_version: &self.client_version,
         };
 
@@ -711,18 +773,42 @@ impl Controls {
         match message {
             Message::Username(value) => {
                 self.login_info.username = value;
-                if matches!(&self.problem, Some(Problem::Field(e)) if e.is_name()) {
-                    self.problem = None;
-                }
+                self.clear_field_error(Field::Name);
             },
             Message::Password(value) => {
                 self.login_info.password = value;
-                if matches!(&self.problem, Some(Problem::Field(e)) if !e.is_name()) {
+                self.clear_field_error(Field::Password);
+                // A mismatch is about both fields
+                if matches!(&self.problem, Some(Problem::Field(FieldError::RepeatMismatch))) {
                     self.problem = None;
                 }
             },
+            Message::Repeat(value) => {
+                self.login_info.repeat = value;
+                self.clear_field_error(Field::Repeat);
+            },
             Message::Address(value) => self.login_info.server_draft = value,
+            Message::Mode(mode) => {
+                if matches!(self.phase, Phase::Idle) && self.login_info.mode != mode {
+                    self.login_info.mode = mode;
+                    self.login_info.repeat.clear();
+                    // Errors of the form belong to the other mode
+                    if matches!(&self.problem, Some(Problem::Field(_) | Problem::NoRegistration)) {
+                        self.problem = None;
+                    }
+                    if !self.keyboard {
+                        self.focus_form();
+                    }
+                }
+            },
             Message::NameSubmitted => self.set_focus(Some(Focus::Password)),
+            Message::PasswordSubmitted => {
+                if self.creating() {
+                    self.set_focus(Some(Focus::Repeat));
+                } else {
+                    self.update(Message::Play, events, settings);
+                }
+            },
             Message::Play => {
                 if !matches!(self.phase, Phase::Idle) || !matches!(self.view, View::Home) {
                     return;
@@ -736,13 +822,9 @@ impl Controls {
                         });
                     },
                     Err(error) => {
-                        let password = !error.is_name();
+                        let field = error.field();
                         self.problem = Some(Problem::Field(error));
-                        self.set_focus(Some(if password {
-                            Focus::Password
-                        } else {
-                            Focus::Name
-                        }));
+                        self.set_focus(Some(field_focus(field)));
                     },
                 }
             },
@@ -845,15 +927,16 @@ impl Controls {
                 }
             },
             Message::Fullscreen(enabled) => events.push(Event::SetFullscreen(enabled)),
-            Message::Volume { music, delta } => {
-                let current = if music {
-                    shown.music_volume
-                } else {
-                    shown.master_volume
+            Message::Volume { channel, delta } => {
+                let current = match channel {
+                    Channel::Master => shown.master_volume,
+                    Channel::Music => shown.music_volume,
+                    Channel::Effects => shown.effects_volume,
                 };
                 let volume = ((current * 10.0).round() + delta as f32).clamp(0.0, 10.0) / 10.0;
-                events.push(Event::SetVolume { music, volume });
+                events.push(Event::SetVolume { channel, volume });
             },
+            Message::Mute(muted) => events.push(Event::SetMuted(muted)),
             msg @ (Message::TrustAccept | Message::TrustDecline) => {
                 if let Phase::Trust { auth_server } = &mut self.phase {
                     let auth_server = std::mem::take(auth_server);
@@ -914,8 +997,9 @@ impl Controls {
     }
 
     /// Check the form before connecting. Project servers use the rule of their
-    /// login server (3 to 32 Latin letters, digits, _ and -); other servers
-    /// the game's own name rule.
+    /// login server (3 to 32 Latin letters, digits, _ and -) and, for a new
+    /// account, a password of `PASSWORD_MIN` characters typed twice; other
+    /// servers the game's own name rule.
     fn validate(&self) -> Result<(), FieldError> {
         let name = self.login_info.username.trim();
         let preset = project::preset_for(&self.login_info.server).is_some();
@@ -947,8 +1031,26 @@ impl Controls {
             if self.login_info.password.is_empty() {
                 return Err(FieldError::PasswordEmpty);
             }
+            if self.creating() {
+                if self.login_info.password.chars().count() < PASSWORD_MIN {
+                    return Err(FieldError::PasswordShort(PASSWORD_MIN));
+                }
+                if self.login_info.repeat.is_empty() {
+                    return Err(FieldError::RepeatEmpty);
+                }
+                if self.login_info.repeat != self.login_info.password {
+                    return Err(FieldError::RepeatMismatch);
+                }
+            }
         }
         Ok(())
+    }
+
+    /// Typing into a field clears the error shown under it
+    fn clear_field_error(&mut self, field: Field) {
+        if matches!(&self.problem, Some(Problem::Field(e)) if e.field() == field) {
+            self.problem = None;
+        }
     }
 
     fn start_connecting(&mut self, singleplayer: bool) {
@@ -984,10 +1086,11 @@ impl Controls {
     /// (docs/design/SCREEN_STANDARDS.md, "Visual check"):
     /// `VELOREN_LOGIN_PREVIEW=problem:
     /// version|unreachable|timeout|auth-down|rate|banned|full|
-    /// not-found|lost|other|kicked|wrong-password|name-reserved`, `trust`,
+    /// not-found|lost|other|kicked|wrong-password|name-reserved|name-taken|
+    /// no-account|password-short|repeat-mismatch|no-registration`, `trust`,
     /// `connecting`, `graphics`, `servers`, `settings`, `first-visit`,
-    /// `remember`; several separated by commas. It changes only what is
-    /// displayed.
+    /// `remember`, `login` and `create` (mode of the form); several separated
+    /// by commas. It changes only what is displayed.
     fn preview(&mut self, what: &str) {
         let problem = |kind: &str| -> Option<Problem> {
             Some(match kind {
@@ -1007,6 +1110,11 @@ impl Controls {
                 "kicked" => Problem::Kicked("Server restart for an update.".to_owned()),
                 "wrong-password" => Problem::Field(FieldError::PasswordWrong),
                 "name-reserved" => Problem::Field(FieldError::NameReserved),
+                "name-taken" => Problem::Field(FieldError::NameTaken),
+                "no-account" => Problem::Field(FieldError::NoAccount),
+                "password-short" => Problem::Field(FieldError::PasswordShort(PASSWORD_MIN)),
+                "repeat-mismatch" => Problem::Field(FieldError::RepeatMismatch),
+                "no-registration" => Problem::NoRegistration,
                 _ => return None,
             })
         };
@@ -1018,6 +1126,8 @@ impl Controls {
                         self.login_info.secure_service_status = CredentialStatus::Ready;
                     },
                     "first-visit" => self.first_visit = true,
+                    "login" => self.login_info.mode = AuthMode::Login,
+                    "create" => self.login_info.mode = AuthMode::Create,
                     "trust" => {
                         self.phase = Phase::Trust {
                             auth_server: "https://auth.example.org".to_owned(),
@@ -1140,10 +1250,13 @@ impl MainMenuUi {
     /// Credentials for the login server the game server asked for
     pub fn credentials(&self, with_password: bool) -> Credentials {
         let username = self.controls.login_info.username.trim().to_owned();
-        if with_password {
-            Credentials::UsernamePassword(username, self.controls.login_info.password.clone())
-        } else {
+        let password = self.controls.login_info.password.clone();
+        if !with_password {
             Credentials::Username(username)
+        } else if self.controls.creating() {
+            Credentials::NewAccount(username, password)
+        } else {
+            Credentials::UsernamePassword(username, password)
         }
     }
 
@@ -1178,12 +1291,7 @@ impl MainMenuUi {
             if *error == FieldError::PasswordWrong {
                 self.controls.login_info.password.clear();
             }
-            let field = if error.is_name() {
-                Focus::Name
-            } else {
-                Focus::Password
-            };
-            self.controls.set_focus(Some(field));
+            self.controls.set_focus(Some(field_focus(error.field())));
         } else if !problem.actions().is_empty() {
             self.controls.set_focus(Some(Focus::NoticeA));
         }
@@ -1211,6 +1319,9 @@ impl MainMenuUi {
     pub fn connected(&mut self) {
         self.controls.exit_connecting();
         self.controls.problem = None;
+        // The account exists now: next time the form logs in to it
+        self.controls.login_info.mode = AuthMode::Login;
+        self.controls.login_info.repeat.clear();
         self.watchers.clear();
     }
 
@@ -1256,7 +1367,7 @@ impl MainMenuUi {
                     let enter = *key_code != keyboard::KeyCode::Space;
                     match c.focus.current() {
                         // Text fields handle these keys themselves
-                        Some(Focus::Name | Focus::Password | Focus::Address) => {},
+                        Some(Focus::Name | Focus::Password | Focus::Repeat | Focus::Address) => {},
                         Some(focus) => {
                             c.keyboard = true;
                             if let Some(msg) = c.focus_message(focus, &c.shown) {
@@ -1281,7 +1392,7 @@ impl MainMenuUi {
                 c.keyboard = false;
                 if !matches!(
                     c.focus.current(),
-                    Some(Focus::Name | Focus::Password | Focus::Address)
+                    Some(Focus::Name | Focus::Password | Focus::Repeat | Focus::Address)
                 ) {
                     c.focus.set(None);
                 }
@@ -1369,6 +1480,15 @@ impl MainMenuUi {
     }
 
     pub fn render<'a>(&'a self, drawer: &mut UiDrawer<'_, 'a>) { self.ui.render(drawer); }
+}
+
+/// The control to put the cursor in for an error of a field
+fn field_focus(field: Field) -> Focus {
+    match field {
+        Field::Name => Focus::Name,
+        Field::Password => Focus::Password,
+        Field::Repeat => Focus::Repeat,
+    }
 }
 
 /// A background for screens that follow the menu (e.g. the server info screen)

@@ -380,8 +380,11 @@ impl PlayState for MainMenuState {
                     // The player entered name and password before connecting: answer at once.
                     let credentials = self.main_menu_ui.credentials(auth_server.is_some());
                     self.pending_credentials = match (&auth_server, &credentials) {
-                        (Some(auth_server), client::Credentials::UsernamePassword(name, pass))
-                            if global_state.settings.interface.use_secure_service =>
+                        (
+                            Some(auth_server),
+                            client::Credentials::UsernamePassword(name, pass)
+                            | client::Credentials::NewAccount(name, pass),
+                        ) if global_state.settings.interface.use_secure_service =>
                         {
                             Some(Credentials {
                                 auth_server: auth_server.clone(),
@@ -693,19 +696,38 @@ impl PlayState for MainMenuState {
                         );
                     }
                 },
-                MainMenuEvent::SetVolume { music, volume } => {
+                MainMenuEvent::SetVolume { channel, volume } => {
                     let audio = &mut global_state.settings.audio;
-                    if music {
-                        audio.music_volume.volume = volume;
-                        global_state
-                            .audio
-                            .set_music_volume(audio.music_volume.get_checked());
-                    } else {
-                        audio.master_volume.volume = volume;
-                        global_state
-                            .audio
-                            .set_master_volume(audio.master_volume.get_checked());
+                    match channel {
+                        ui::Channel::Master => {
+                            audio.master_volume.volume = volume;
+                            global_state
+                                .audio
+                                .set_master_volume(audio.master_volume.get_checked());
+                        },
+                        ui::Channel::Music => {
+                            audio.music_volume.volume = volume;
+                            global_state
+                                .audio
+                                .set_music_volume(audio.music_volume.get_checked());
+                        },
+                        ui::Channel::Effects => {
+                            audio.sfx_volume.volume = volume;
+                            global_state
+                                .audio
+                                .set_sfx_volume(audio.sfx_volume.get_checked());
+                        },
                     }
+                    global_state
+                        .settings
+                        .save_to_file_warn(&global_state.config_dir);
+                },
+                // "Sound off" is the master volume's mute, the same switch as in the game's
+                // sound settings
+                MainMenuEvent::SetMuted(muted) => {
+                    let master = &mut global_state.settings.audio.master_volume;
+                    master.muted = muted;
+                    global_state.audio.set_master_volume(master.get_checked());
                     global_state
                         .settings
                         .save_to_file_warn(&global_state.config_dir);
@@ -836,7 +858,7 @@ pub(crate) fn get_client_msg_error(
         Error::Other(e) => {
             format!("{}: {}", localization.get_msg("common-error"), e)
         },
-        Error::AuthClientError(e) => match e {
+        Error::AuthClientError(e) | Error::RegisterFailed(e) => match e {
             // TODO: remove parentheses
             client::AuthClientError::RequestError(e) => format!(
                 "{}: {}",
@@ -902,18 +924,34 @@ fn problem_from_client_error(error: client::Error, server_info: Option<ServerInf
         None => Problem::Lost,
     };
     match error {
+        // Answers of the login server: authd.py (distribution/server/auth) and, for other
+        // servers, the official one
         Error::AuthClientError(AuthClientError::ServerError(status, body)) => {
             let body = String::from_utf8_lossy(&body);
             match status {
                 401 => Problem::Field(FieldError::PasswordWrong),
                 403 => Problem::Field(FieldError::NameReserved),
+                404 => Problem::Field(FieldError::NoAccount),
                 400 if body.contains("password") => Problem::Other,
                 400 => Problem::Field(FieldError::NameRejected),
                 429 => Problem::RateLimited(wait_minutes(&body)),
                 _ => Problem::AuthDown,
             }
         },
-        Error::AuthClientError(_) => Problem::AuthDown,
+        Error::RegisterFailed(AuthClientError::ServerError(status, body)) => {
+            let body = String::from_utf8_lossy(&body);
+            match status {
+                409 => Problem::Field(FieldError::NameTaken),
+                403 if body.contains("reserved") => Problem::Field(FieldError::NameReserved),
+                // A login server without accounts (shared password) or without registration
+                403 | 404 | 405 => Problem::NoRegistration,
+                400 if body.contains("password") => Problem::Other,
+                400 => Problem::Field(FieldError::NameRejected),
+                429 => Problem::RateLimited(wait_minutes(&body)),
+                _ => Problem::AuthDown,
+            }
+        },
+        Error::AuthClientError(_) | Error::RegisterFailed(_) => Problem::AuthDown,
         Error::AuthServerNotTrusted => Problem::Untrusted,
         Error::Kicked(reason) => Problem::Kicked(reason),
         Error::TooManyPlayers => Problem::Full,

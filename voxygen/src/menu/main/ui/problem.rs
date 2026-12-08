@@ -5,6 +5,15 @@
 use crate::ui::ice::design::Tone;
 use i18n::{Localization, fluent_args};
 
+/// A field of the login form
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Field {
+    Name,
+    Password,
+    /// "Repeat password" of a new account
+    Repeat,
+}
+
 /// A problem with one of the form's fields: shown under that field
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FieldError {
@@ -14,13 +23,26 @@ pub enum FieldError {
     NameChars,
     NameReserved,
     NameRejected,
+    /// Another player has an account with this name
+    NameTaken,
+    /// No account with this name (to log in, create it first)
+    NoAccount,
     PasswordEmpty,
+    PasswordShort(usize),
     PasswordWrong,
+    RepeatEmpty,
+    RepeatMismatch,
 }
 
 impl FieldError {
-    pub fn is_name(&self) -> bool {
-        !matches!(self, FieldError::PasswordEmpty | FieldError::PasswordWrong)
+    pub fn field(&self) -> Field {
+        match self {
+            FieldError::PasswordEmpty | FieldError::PasswordShort(_) | FieldError::PasswordWrong => {
+                Field::Password
+            },
+            FieldError::RepeatEmpty | FieldError::RepeatMismatch => Field::Repeat,
+            _ => Field::Name,
+        }
     }
 
     pub fn text(&self, i18n: &Localization) -> String {
@@ -35,8 +57,15 @@ impl FieldError {
             FieldError::NameChars => i18n.get_msg("login-error-name-chars"),
             FieldError::NameReserved => i18n.get_msg("login-error-name-reserved"),
             FieldError::NameRejected => i18n.get_msg("login-error-name-rejected"),
+            FieldError::NameTaken => i18n.get_msg("login-error-name-taken"),
+            FieldError::NoAccount => i18n.get_msg("login-error-no-account"),
             FieldError::PasswordEmpty => i18n.get_msg("login-error-password-empty"),
+            FieldError::PasswordShort(min) => {
+                i18n.get_msg_ctx("login-error-password-short", &fluent_args! { "min" => *min })
+            },
             FieldError::PasswordWrong => i18n.get_msg("login-error-password-wrong"),
+            FieldError::RepeatEmpty => i18n.get_msg("login-error-repeat-empty"),
+            FieldError::RepeatMismatch => i18n.get_msg("login-error-repeat-mismatch"),
         }
         .into_owned()
     }
@@ -81,6 +110,9 @@ pub enum Problem {
     Shutdown,
     Lost,
     Untrusted,
+    /// The login server does not create accounts (a server with one shared
+    /// password, or registration elsewhere)
+    NoRegistration,
     Other,
     /// An already localized message from another part of the game (e.g. why the
     /// session ended)
@@ -90,7 +122,10 @@ pub enum Problem {
 impl Problem {
     pub fn tone(&self) -> Tone {
         match self {
-            Problem::RateLimited(_) | Problem::Message(_) | Problem::Untrusted => Tone::Warning,
+            Problem::RateLimited(_)
+            | Problem::Message(_)
+            | Problem::Untrusted
+            | Problem::NoRegistration => Tone::Warning,
             _ => Tone::Error,
         }
     }
@@ -177,6 +212,7 @@ impl Problem {
             Problem::Shutdown => pair("login-problem-shutdown"),
             Problem::Lost => pair("login-problem-lost"),
             Problem::Untrusted => pair("login-problem-untrusted"),
+            Problem::NoRegistration => pair("login-problem-no-registration"),
             Problem::Other => pair("login-problem-other"),
             Problem::Message(text) => (msg("login-problem-message-title"), Some(text.clone())),
         }
@@ -216,6 +252,15 @@ mod tests {
         assert_eq!(
             super::wait_minutes("Too many login attempts. Try again in 2 min."),
             Some(2)
+        );
+        // Creating accounts
+        assert_eq!(
+            super::wait_minutes("Too many attempts to create an account. Try again in 15 min."),
+            Some(15)
+        );
+        assert_eq!(
+            super::wait_minutes("Too many new accounts from your IP. Try again in 60 min."),
+            Some(60)
         );
         assert_eq!(
             super::wait_minutes(

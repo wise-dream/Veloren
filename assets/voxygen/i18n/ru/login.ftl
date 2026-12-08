@@ -2,16 +2,15 @@
 ## случилось и что делать; без адресов, кодов и сырых ошибок.
 
 login-tagline = Свой мир Veloren
-login-first-visit = Впервые здесь? Придумайте имя: персонажи будут привязаны к нему.
+login-first-visit = Впервые здесь? Придумайте имя и пароль: это ваша учётная запись, персонажи будут привязаны к ней.
 
 ## Серверы
 login-server-main-name = Основной мир
 login-server-main-description = Постоянный мир: персонажи и прогресс сохраняются.
-login-server-test-name = Тестовый мир
-login-server-test-description = Здесь первыми пробуют новые версии. Мир могут сбросить.
+login-server-test-name = Игровой сервер
+login-server-test-description = Новые версии игры выходят здесь первыми. Мир иногда начинается заново.
 login-server-custom-name = Другой сервер
 login-server-singleplayer-name = Одиночная игра
-login-server-singleplayer-description = Мир на этом компьютере, интернет не нужен.
 login-change-server = Сменить
 
 ## Состояние сервера
@@ -22,18 +21,24 @@ login-status-unknown = Состояние сервера неизвестно
 login-status-auth-offline = Сервер входа не отвечает
 login-status-version = Версия сервера: { $version }
 login-version-differs-title = Версия игры отличается от серверной
-login-version-differs-body = На сервере { $server }, у вас { $client }. Подключение может не сработать: скачайте версию сервера на сайте.
+login-version-differs-body = На сервере { $server }, у вас { $client }. Скачайте версию сервера на сайте.
 
 ## Форма
+login-mode-login = Вход
+login-mode-create = Новый игрок
 login-name = Имя в игре
 login-name-hint = От 3 до 32 знаков: латинские буквы, цифры, _ и -
 login-name-hint-other = Латинские буквы, цифры, _ и -
-login-password = Пароль сервера
-login-password-hint = Общий для всех игроков, его выдаёт администратор
+login-name-hint-create = Так вас увидят другие игроки. От 3 до 32 знаков: латинские буквы, цифры, _ и -
+login-password = Пароль
+login-password-hint = Пароль вашей учётной записи. Забыли — напишите администратору
 login-password-other = Пароль
 login-password-hint-other = Только если сервер его требует
+login-repeat = Повторите пароль
+login-password-hint-create = Не короче 8 знаков. Восстановить пароль нельзя
 login-remember = Запомнить пароль
 login-play = Играть
+login-create = Создать и играть
 login-playing-as = Входим как { $name }
 
 ## Нижняя строка
@@ -47,6 +52,7 @@ login-stage-connecting = Подключаемся к серверу…
 login-stage-retry = Нет ответа, пробуем ещё раз ({ $attempt } из { $total })…
 login-stage-version = Сверяем версии…
 login-stage-auth = Проверяем имя и пароль…
+login-stage-create = Создаём учётную запись…
 login-stage-loading = Загружаем мир…
 login-stage-starting = Готовим мир…
 login-stage-plugins = Загружаем дополнения сервера…
@@ -67,14 +73,19 @@ login-error-name-long = Слишком длинное: не больше { $max 
 login-error-name-chars = Только латинские буквы, цифры, _ и -
 login-error-name-reserved = Это имя зарезервировано, выберите другое
 login-error-name-rejected = Сервер не принимает это имя: нужно от 3 до 32 латинских букв, цифр, _ или -
-login-error-password-empty = Введите пароль сервера
+login-error-password-empty = Введите пароль
 login-error-password-wrong = Неверный пароль
+login-error-password-short = Слишком короткий: нужно хотя бы { $min } знаков
+login-error-repeat-empty = Повторите пароль
+login-error-repeat-mismatch = Пароли не совпадают
+login-error-name-taken = Это имя уже занято. Выберите другое или войдите, если оно ваше
+login-error-no-account = Нет учётной записи с таким именем. Проверьте имя или создайте её: «Новый игрок»
 
 ## Проблемы: что случилось и что делать
 login-problem-retry = Повторить
 login-problem-download = Скачать
 login-problem-change-server = Сменить сервер
-login-problem-rate-title = Слишком много попыток входа
+login-problem-rate-title = Слишком много попыток
 login-problem-rate-body = Попробуйте снова через { $minutes } мин.
 login-problem-rate-body-soon = Попробуйте снова чуть позже.
 login-problem-auth-down-title = Сервер входа не отвечает
@@ -101,6 +112,8 @@ login-problem-lost-title = Связь с сервером прервалась
 login-problem-lost-body = Проверьте подключение к интернету и попробуйте снова.
 login-problem-untrusted-title = Вход отменён
 login-problem-untrusted-body = Сервер входа не был подтверждён.
+login-problem-no-registration-title = Здесь нельзя создать учётную запись
+login-problem-no-registration-body = Войдите с именем и паролем, которые у вас уже есть.
 login-problem-other-title = Не удалось войти
 login-problem-other-body = Подробности записаны в журнал игры (voxygen.log).
 login-problem-message-title = Соединение закрыто
@@ -126,6 +139,9 @@ login-settings-scale-too-big = Размеры, которые не помеща�
 login-settings-display = Экран
 login-settings-windowed = В окне
 login-settings-fullscreen = Во весь экран
-login-settings-master = Громкость
+login-settings-sound = Звук
+login-settings-mute = Без звука
+login-settings-master = Общая громкость
 login-settings-music = Музыка
+login-settings-effects = Эффекты
 login-settings-more = Остальные настройки — в игре, в меню Esc.
