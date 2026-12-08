@@ -5,10 +5,13 @@ login-tagline = Свой мир Veloren
 login-first-visit = Впервые здесь? Придумайте имя и пароль: это ваша учётная запись, персонажи будут привязаны к ней.
 
 ## Серверы
-login-server-main-name = Основной мир
+login-server-main-name = Мир Veldria
 login-server-main-description = Постоянный мир: персонажи и прогресс сохраняются.
-login-server-test-name = Игровой сервер
-login-server-test-description = Новые версии игры выходят здесь первыми. Мир иногда начинается заново.
+login-server-test-name = Мир Veldria
+login-server-test-description = Здесь новые версии проверяют перед выпуском. Персонажи и мир могут быть сброшены.
+# Метка после названия тестового мира и строка под ним: что это значит для игрока
+login-server-test-tag = Тест
+login-server-test-note = Тестовый мир: персонажи и мир могут быть сброшены
 login-server-custom-name = Другой сервер
 login-server-singleplayer-name = Одиночная игра
 login-change-server = Сменить

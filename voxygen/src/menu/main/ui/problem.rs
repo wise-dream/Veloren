@@ -37,9 +37,9 @@ pub enum FieldError {
 impl FieldError {
     pub fn field(&self) -> Field {
         match self {
-            FieldError::PasswordEmpty | FieldError::PasswordShort(_) | FieldError::PasswordWrong => {
-                Field::Password
-            },
+            FieldError::PasswordEmpty
+            | FieldError::PasswordShort(_)
+            | FieldError::PasswordWrong => Field::Password,
             FieldError::RepeatEmpty | FieldError::RepeatMismatch => Field::Repeat,
             _ => Field::Name,
         }
@@ -60,9 +60,10 @@ impl FieldError {
             FieldError::NameTaken => i18n.get_msg("login-error-name-taken"),
             FieldError::NoAccount => i18n.get_msg("login-error-no-account"),
             FieldError::PasswordEmpty => i18n.get_msg("login-error-password-empty"),
-            FieldError::PasswordShort(min) => {
-                i18n.get_msg_ctx("login-error-password-short", &fluent_args! { "min" => *min })
-            },
+            FieldError::PasswordShort(min) => i18n.get_msg_ctx(
+                "login-error-password-short",
+                &fluent_args! { "min" => *min },
+            ),
             FieldError::PasswordWrong => i18n.get_msg("login-error-password-wrong"),
             FieldError::RepeatEmpty => i18n.get_msg("login-error-repeat-empty"),
             FieldError::RepeatMismatch => i18n.get_msg("login-error-repeat-mismatch"),

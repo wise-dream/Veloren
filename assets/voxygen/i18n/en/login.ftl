@@ -5,10 +5,13 @@ login-tagline = A Veloren world of our own
 login-first-visit = New here? Choose a name and a password: that is your account, and your characters stay with it.
 
 ## Servers
-login-server-main-name = Main world
+login-server-main-name = World of Veldria
 login-server-main-description = The persistent world: characters and progress are kept.
-login-server-test-name = Game server
-login-server-test-description = New versions of the game arrive here first. The world sometimes starts over.
+login-server-test-name = World of Veldria
+login-server-test-description = New versions are tried out here before a release. Characters and the world may be reset.
+# Tag after the name of the test world and the line under it: what it means for players
+login-server-test-tag = Test
+login-server-test-note = Test world: characters and the world may be reset
 login-server-custom-name = Other server
 login-server-singleplayer-name = Singleplayer
 login-change-server = Change

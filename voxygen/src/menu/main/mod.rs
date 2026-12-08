@@ -384,8 +384,7 @@ impl PlayState for MainMenuState {
                             Some(auth_server),
                             client::Credentials::UsernamePassword(name, pass)
                             | client::Credentials::NewAccount(name, pass),
-                        ) if global_state.settings.interface.use_secure_service =>
-                        {
+                        ) if global_state.settings.interface.use_secure_service => {
                             Some(Credentials {
                                 auth_server: auth_server.clone(),
                                 username: name.clone(),

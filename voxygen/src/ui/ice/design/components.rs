@@ -355,7 +355,10 @@ pub struct Segment<'a, M> {
 /// choice of the game. The selected mode has the selection border and a bold
 /// label; each segment takes keyboard focus with the regular ring, outside the
 /// border, so focus and selection never look alike.
-pub fn segmented<'a, M: Clone + 'a>(segments: Vec<Segment<'a, M>>, fonts: &Fonts) -> Element<'a, M> {
+pub fn segmented<'a, M: Clone + 'a>(
+    segments: Vec<Segment<'a, M>>,
+    fonts: &Fonts,
+) -> Element<'a, M> {
     let buttons = segments
         .into_iter()
         .map(|segment| {
@@ -678,6 +681,28 @@ pub fn status<'a, M: 'a>(
     ])
     .spacing(space::S)
     .align_items(Align::Center)
+    .into()
+}
+
+/// A tag: one short word in a thin frame after a name ("Test"). It says what
+/// kind of thing the name is; it is not a button and never the only place
+/// where something important is said.
+pub fn tag<'a, M: 'a>(content: &str, tone: Tone, fonts: &Fonts) -> Element<'a, M> {
+    let c = tone.color();
+    Container::new(
+        Text::new(content)
+            .font(fonts.ui_text_bold.id)
+            .size(fonts.ui_text_bold.scale(text::CAPTION))
+            .color(color::iced(c)),
+    )
+    .style(style::container::Style::block(
+        Block::fill(color::SOIL)
+            .border(color::alpha(c, 150), size::BORDER)
+            .notch(size::NOTCH),
+    ))
+    .padding([0, space::XS])
+    .height(Length::Units(space::L))
+    .center_y()
     .into()
 }
 

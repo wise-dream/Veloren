@@ -779,7 +779,10 @@ impl Controls {
                 self.login_info.password = value;
                 self.clear_field_error(Field::Password);
                 // A mismatch is about both fields
-                if matches!(&self.problem, Some(Problem::Field(FieldError::RepeatMismatch))) {
+                if matches!(
+                    &self.problem,
+                    Some(Problem::Field(FieldError::RepeatMismatch))
+                ) {
                     self.problem = None;
                 }
             },
@@ -793,7 +796,10 @@ impl Controls {
                     self.login_info.mode = mode;
                     self.login_info.repeat.clear();
                     // Errors of the form belong to the other mode
-                    if matches!(&self.problem, Some(Problem::Field(_) | Problem::NoRegistration)) {
+                    if matches!(
+                        &self.problem,
+                        Some(Problem::Field(_) | Problem::NoRegistration)
+                    ) {
                         self.problem = None;
                     }
                     if !self.keyboard {

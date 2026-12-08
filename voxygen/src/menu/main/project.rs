@@ -25,6 +25,9 @@ pub struct ServerPreset {
     /// official client; any other login server still needs the player's
     /// approval.
     pub auth_servers: &'static [&'static str],
+    /// A test world: its characters and the world itself may be reset. The
+    /// login screen marks it with a tag and says so.
+    pub test: bool,
 }
 
 /// The persistent world
@@ -38,6 +41,7 @@ pub const MAIN: ServerPreset = ServerPreset {
         "https://95-216-13-167.sslip.io:14010",
         "https://veloren.wise-dream.site:14010",
     ],
+    test: false,
 };
 
 /// The test world: new versions are checked here before a release; it may be
@@ -50,6 +54,7 @@ pub const TEST: ServerPreset = ServerPreset {
         "https://veloren.wise-dream.site:14110",
         "https://95-216-13-167.sslip.io:14010",
     ],
+    test: true,
 };
 
 pub const PRESETS: [&ServerPreset; 2] = [&MAIN, &TEST];

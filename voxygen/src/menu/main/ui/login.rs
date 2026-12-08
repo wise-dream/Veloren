@@ -326,7 +326,7 @@ fn footer<'a>(
     buttons.into()
 }
 
-/// "Version 0.2.0", at the end of the title row
+/// "Version 0.1.1", at the end of the title row
 fn version_caption(ctx: &Ctx, data: &Data) -> Text<IcedRenderer> {
     ds::caption(
         &ctx.i18n.get_msg_ctx(
@@ -357,8 +357,8 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
     let connecting = matches!(data.phase, Phase::Connecting { .. } | Phase::Trust { .. });
 
     // Title
-    // The version is up by the title, where a row has room: the bottom of the panel is
-    // kept for the form
+    // The version is up by the title, where a row has room: the bottom of the panel
+    // is kept for the form
     let mut col: Vec<Element<'a, Message>> = Vec::new();
     if ctx.compact {
         col.push(
@@ -521,7 +521,8 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
     col.push(Space::new(Length::Shrink, Length::Fill).into());
 
     // Form. It is anchored at the bottom: switching between logging in and creating
-    // an account grows or shrinks it upwards, into the flexible gap; "Play" stays put.
+    // an account grows or shrinks it upwards, into the flexible gap; "Play" stays
+    // put.
     let error_of = |field: Field| field_error.filter(|e| e.field() == field);
     let gap = Length::Units(if ctx.compact { space::XS } else { space::M });
     if data.accounts {
@@ -536,7 +537,12 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
         col.push(ds::segmented(
             vec![
                 segment(login, AuthMode::Login, "login-mode-login", Focus::Mode(0)),
-                segment(create, AuthMode::Create, "login-mode-create", Focus::Mode(1)),
+                segment(
+                    create,
+                    AuthMode::Create,
+                    "login-mode-create",
+                    Focus::Mode(1),
+                ),
             ],
             fonts,
         ));
@@ -589,10 +595,10 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
             compact: ctx.compact,
         },
     );
-    // "Remember" is shown when logging in, on the password's label row. A new account
-    // goes without it: the pair of fields has no label row wide enough, and a row of its
-    // own does not fit the height budget. It is one setting for every mode, so what the
-    // player chose stays in force.
+    // "Remember" is shown when logging in, on the password's label row. A new
+    // account goes without it: the pair of fields has no label row wide enough,
+    // and a row of its own does not fit the height budget. It is one setting
+    // for every mode, so what the player chose stays in force.
     let remember = (data.show_remember && !creating).then(|| {
         ds::checkbox(
             st.remember,
@@ -755,10 +761,10 @@ fn server_block<'a>(
         Target::Singleplayer => ctx.t("login-server-singleplayer-name"),
     };
 
-    // Above the name: the status of a project server, the address of another one. The
-    // line keeps its height whatever it says, so nothing moves when the status arrives.
-    // What a project server is like is told in the server list, one click away: the
-    // panel needs the height for the form.
+    // Above the name: the status of a project server, the address of another one.
+    // The line keeps its height whatever it says, so nothing moves when the
+    // status arrives. What a project server is like is told in the server list,
+    // one click away: the panel needs the height for the form.
     let mut col: Vec<Element<'a, Message>> = Vec::new();
     let status: Element<'a, Message> = match (preset_status(data, target), target) {
         (Some(availability), _) => status_line(ctx, availability),
@@ -772,7 +778,19 @@ fn server_block<'a>(
             .into(),
     );
 
-    let mut heading = vec![ds::heading(&name, fonts).width(Length::Fill).into()];
+    // A test world says so twice: a tag after the name, and under it what that
+    // means for the player. Both are there from the first frame, so nothing
+    // moves.
+    let test = matches!(target, Target::Preset(i) if project::PRESETS[*i].test);
+    let mut heading = vec![ds::heading(&name, fonts).into()];
+    if test {
+        heading.push(ds::tag(
+            &ctx.t("login-server-test-tag"),
+            Tone::Neutral,
+            fonts,
+        ));
+    }
+    heading.push(Space::new(Length::Fill, Length::Shrink).into());
     if !data.server_locked {
         heading.push(
             ds::link_button(
@@ -791,6 +809,9 @@ fn server_block<'a>(
             .spacing(space::S)
             .into(),
     );
+    if test {
+        col.push(ds::caption(&ctx.t("login-server-test-note"), fonts).into());
+    }
     Column::with_children(col).spacing(space::XXS).into()
 }
 
@@ -963,21 +984,29 @@ fn servers_view<'a>(
     for (i, state) in presets.iter_mut().enumerate() {
         let preset = project::PRESETS[i];
         let selected = matches!(current, Target::Preset(j) if j == i);
+        let mut name_row: Vec<Element<'a, Message>> = vec![
+            Text::new(ctx.t(&format!("login-server-{}-name", preset.id)))
+                .font(fonts.ui_text_bold.id)
+                .size(fonts.ui_text_bold.scale(text::BODY))
+                .into(),
+        ];
+        if preset.test {
+            name_row.push(ds::tag(
+                &ctx.t("login-server-test-tag"),
+                Tone::Neutral,
+                fonts,
+            ));
+        }
+        name_row.push(Space::new(Length::Fill, Length::Shrink).into());
+        name_row.push(match data.statuses.get(i) {
+            Some(a) => status_line(ctx, a),
+            None => Space::new(Length::Shrink, Length::Shrink).into(),
+        });
         let mut lines: Vec<Element<'a, Message>> = vec![
-            Row::with_children(vec![
-                Text::new(ctx.t(&format!("login-server-{}-name", preset.id)))
-                    .font(fonts.ui_text_bold.id)
-                    .size(fonts.ui_text_bold.scale(text::BODY))
-                    .width(Length::Fill)
-                    .into(),
-                match data.statuses.get(i) {
-                    Some(a) => status_line(ctx, a),
-                    None => Space::new(Length::Shrink, Length::Shrink).into(),
-                },
-            ])
-            .align_items(Align::Center)
-            .spacing(space::S)
-            .into(),
+            Row::with_children(name_row)
+                .align_items(Align::Center)
+                .spacing(space::S)
+                .into(),
         ];
         if !ctx.compact {
             lines.push(
@@ -1164,8 +1193,7 @@ struct SettingsStates<'a> {
 fn settings_view<'a>(ctx: &Ctx, data: &Data, st: SettingsStates<'a>) -> Element<'a, Message> {
     let fonts = ctx.fonts;
     let gap = Length::Units(if ctx.compact { space::M } else { space::L });
-    let mut col: Vec<Element<'a, Message>> =
-        vec![sub_header(ctx, st.back, "login-settings-title")];
+    let mut col: Vec<Element<'a, Message>> = vec![sub_header(ctx, st.back, "login-settings-title")];
     let inner = |content: Vec<Element<'a, Message>>| -> Element<'a, Message> {
         Container::new(Column::with_children(content).spacing(space::XS))
             .padding([0, 0, 0, INDENT])
@@ -1179,9 +1207,7 @@ fn settings_view<'a>(ctx: &Ctx, data: &Data, st: SettingsStates<'a>) -> Element<
             Container::new(
                 Row::with_children(vec![
                     label.width(Length::FillPortion(2)).into(),
-                    Container::new(control)
-                        .width(Length::FillPortion(3))
-                        .into(),
+                    Container::new(control).width(Length::FillPortion(3)).into(),
                 ])
                 .spacing(space::S)
                 .align_items(Align::Center),
@@ -1291,15 +1317,27 @@ fn settings_view<'a>(ctx: &Ctx, data: &Data, st: SettingsStates<'a>) -> Element<
     col.push(setting(
         "login-settings-display",
         Row::with_children(vec![
-            display_choice(windowed, "login-settings-windowed", !data.fullscreen, 0, false),
-            display_choice(fullscreen, "login-settings-fullscreen", data.fullscreen, 1, true),
+            display_choice(
+                windowed,
+                "login-settings-windowed",
+                !data.fullscreen,
+                0,
+                false,
+            ),
+            display_choice(
+                fullscreen,
+                "login-settings-fullscreen",
+                data.fullscreen,
+                1,
+                true,
+            ),
         ])
         .spacing(space::XS)
         .into(),
     ));
 
-    // Sound: "Sound off" on the section's label row, then the volumes. While the sound
-    // is off the volumes stay adjustable, their values faint.
+    // Sound: "Sound off" on the section's label row, then the volumes. While the
+    // sound is off the volumes stay adjustable, their values faint.
     col.push(Space::new(Length::Shrink, gap).into());
     let mute = ds::checkbox(
         st.mute,
@@ -1322,9 +1360,24 @@ fn settings_view<'a>(ctx: &Ctx, data: &Data, st: SettingsStates<'a>) -> Element<
         .into(),
     ];
     for (channel, key, volume, states) in [
-        (Channel::Master, "login-settings-master", data.master_volume, master),
-        (Channel::Music, "login-settings-music", data.music_volume, music),
-        (Channel::Effects, "login-settings-effects", data.effects_volume, effects),
+        (
+            Channel::Master,
+            "login-settings-master",
+            data.master_volume,
+            master,
+        ),
+        (
+            Channel::Music,
+            "login-settings-music",
+            data.music_volume,
+            music,
+        ),
+        (
+            Channel::Effects,
+            "login-settings-effects",
+            data.effects_volume,
+            effects,
+        ),
     ] {
         sound.push(volume_row(ctx, key, volume, data.muted, states, channel));
     }
