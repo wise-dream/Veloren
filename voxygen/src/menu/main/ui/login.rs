@@ -114,10 +114,12 @@ pub fn frame<'a>(
     // (footer, "Back"), so that their labels line up with the content; views
     // indent the rest by `INDENT`.
     let panel = Container::new(
+        // The gap keeps the focus ring and hover surface of the footer off the last control
         Column::with_children(vec![
             Container::new(content).height(Length::Fill).into(),
             footer,
         ])
+        .spacing(if compact { space::XS } else { space::M })
         .height(Length::Fill),
     )
     .padding([pad_v, pad_h, pad_b, pad_h - space::S])
@@ -262,6 +264,7 @@ fn footer<'a>(
 ) -> Element<'a, Message> {
     let fonts = ctx.fonts;
     let in_settings = matches!(data.view, View::Settings);
+    let footer_height = Length::Units(if ctx.compact { 40 } else { size::CONTROL });
     let buttons = Row::with_children(vec![
         ds::button(
             settings,
@@ -272,6 +275,7 @@ fn footer<'a>(
             ctx.focused(Focus::Settings),
             (!connecting && !in_settings).then_some(Message::ShowSettings),
         )
+        .height(footer_height)
         .into(),
         ds::button(
             site,
@@ -282,6 +286,7 @@ fn footer<'a>(
             ctx.focused(Focus::Site),
             Some(Message::OpenUrl(project::SITE)),
         )
+        .height(footer_height)
         .into(),
         Space::new(Length::Fill, Length::Shrink).into(),
         ds::button(
@@ -293,6 +298,7 @@ fn footer<'a>(
             ctx.focused(Focus::Quit),
             Some(Message::Quit),
         )
+        .height(footer_height)
         .into(),
     ])
     .spacing(space::XXS)
@@ -346,7 +352,7 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
         // Compact: the version moves up next to the title, where the row has room
         col.push(
             Row::with_children(vec![
-                ds::title("Wise Dream", fonts).width(Length::Fill).into(),
+                ds::title(project::NAME, fonts).width(Length::Fill).into(),
                 version_caption(ctx, data).into(),
             ])
             .align_items(Align::Center)
@@ -356,7 +362,7 @@ fn home_view<'a>(ctx: &Ctx, data: &Data, st: HomeStates<'a>) -> Element<'a, Mess
     } else {
         col.push(
             Column::with_children(vec![
-                ds::display("Wise Dream", fonts).into(),
+                ds::display(project::NAME, fonts).into(),
                 Text::new(ctx.t("login-tagline"))
                     .font(fonts.ui_text.id)
                     .size(fonts.ui_text.scale(text::LEAD))
@@ -848,13 +854,12 @@ fn singleplayer_stage(ctx: &Ctx, stage: &server::ServerInitStage) -> (String, Op
 // ---------------------------------------------------------------------------------------------
 // Server selection
 
-#[expect(clippy::too_many_arguments)]
 fn servers_view<'a>(
     ctx: &Ctx,
     data: &Data,
     back: &'a mut iced::button::State,
     presets: &'a mut [iced::button::State; 2],
-    saved: &'a mut Vec<(iced::button::State, iced::button::State)>,
+    saved: &'a mut [(iced::button::State, iced::button::State)],
     address: &'a mut iced::text_input::State,
     use_address: &'a mut iced::button::State,
     #[cfg_attr(not(feature = "singleplayer"), expect(unused_variables))]
@@ -987,9 +992,19 @@ fn servers_view<'a>(
     );
 
     col.push(Space::new(Length::Shrink, Length::Fill).into());
-    let mut more: Vec<Element<'a, Message>> = Vec::new();
+    // Singleplayer (if built in), then credits
+    let credits: Element<'a, Message> = ds::button(
+        credits,
+        ButtonKind::Quiet,
+        &ctx.t("login-servers-credits"),
+        None,
+        fonts,
+        ctx.focused(Focus::Credits),
+        Some(Message::ShowCredits),
+    )
+    .into();
     #[cfg(feature = "singleplayer")]
-    more.push(
+    let more = vec![
         ds::button(
             singleplayer,
             ButtonKind::Secondary,
@@ -1000,19 +1015,10 @@ fn servers_view<'a>(
             Some(Message::Singleplayer),
         )
         .into(),
-    );
-    more.push(
-        ds::button(
-            credits,
-            ButtonKind::Quiet,
-            &ctx.t("login-servers-credits"),
-            None,
-            fonts,
-            ctx.focused(Focus::Credits),
-            Some(Message::ShowCredits),
-        )
-        .into(),
-    );
+        credits,
+    ];
+    #[cfg(not(feature = "singleplayer"))]
+    let more = vec![credits];
     col.push(
         Row::with_children(more)
             .spacing(space::S)
@@ -1058,7 +1064,6 @@ fn sub_header<'a>(
 // ---------------------------------------------------------------------------------------------
 // Settings
 
-#[expect(clippy::too_many_arguments)]
 fn settings_view<'a>(
     ctx: &Ctx,
     data: &Data,
@@ -1111,15 +1116,22 @@ fn settings_view<'a>(
                 None => ctx.t("login-settings-scale-auto"),
                 Some(f) => format!("{}%", (f * 100.0).round()),
             };
+            // A size that does not fit is turned off: its label is faint, not just its
+            // frame
+            let fits = data.scale_fits[i];
             ds::choice_button(
                 state,
-                Container::new(ds::body(&label, fonts))
-                    .width(Length::Fill)
-                    .center_x()
-                    .into(),
+                Container::new(ds::body(&label, fonts).color(color::iced(if fits {
+                    color::BONE
+                } else {
+                    color::BONE_FAINT
+                })))
+                .width(Length::Fill)
+                .center_x()
+                .into(),
                 data.scale_choice == Some(i),
                 ctx.focused(Focus::Scale(i)),
-                data.scale_fits[i].then_some(Message::UiScale(i)),
+                fits.then_some(Message::UiScale(i)),
             )
             .width(Length::Fill)
             .into()
@@ -1214,7 +1226,6 @@ fn settings_view<'a>(
 }
 
 /// A value with buttons to step through its options
-#[expect(clippy::too_many_arguments)]
 fn stepper<'a>(
     ctx: &Ctx,
     prev: &'a mut iced::button::State,

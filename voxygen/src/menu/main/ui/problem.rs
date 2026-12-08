@@ -185,10 +185,15 @@ impl Problem {
 
 /// Minutes in a rate limit answer of the login server ("... Try again in 5
 /// min.")
+/// The first "in " followed by a number counts: "login" also contains "in ".
 pub fn wait_minutes(body: &str) -> Option<u32> {
-    let rest = &body[body.find("in ")? + 3..];
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-    digits.parse().ok()
+    body.match_indices("in ").find_map(|(i, m)| {
+        let digits: String = body[i + m.len()..]
+            .chars()
+            .take_while(|c| c.is_ascii_digit())
+            .collect();
+        digits.parse().ok()
+    })
 }
 
 #[cfg(test)]
@@ -198,6 +203,26 @@ mod tests {
         assert_eq!(
             super::wait_minutes("Too many attempts. Try again in 12 min."),
             Some(12)
+        );
+        // The answers of authd.py, word for word
+        assert_eq!(
+            super::wait_minutes("Too many login attempts from your IP. Try again in 15 min."),
+            Some(15)
+        );
+        assert_eq!(
+            super::wait_minutes("Too many failed logins for this nickname. Try again in 3 min."),
+            Some(3)
+        );
+        assert_eq!(
+            super::wait_minutes("Too many login attempts. Try again in 2 min."),
+            Some(2)
+        );
+        assert_eq!(
+            super::wait_minutes(
+                "The server is temporarily refusing new logins (too many failed attempts). Try \
+                 again later."
+            ),
+            None
         );
         assert_eq!(super::wait_minutes("Too many attempts."), None);
     }

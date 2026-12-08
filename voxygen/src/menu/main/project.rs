@@ -3,6 +3,9 @@
 //! an address (docs/design/SCREEN_STANDARDS.md, "Login screen").
 
 /// Project web site (news, downloads, rules)
+/// The project's name, shown as the title of the login screen. Not translated.
+pub const NAME: &str = "Veldria";
+
 pub const SITE: &str = "https://veloren.wise-dream.site/";
 /// Where to get the current client
 pub const DOWNLOAD: &str = "https://veloren.wise-dream.site/#download";

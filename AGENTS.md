@@ -1,6 +1,6 @@
 # Instructions for coding agents
 
-This is the Wise Dream fork of Veloren. Read the upstream `README.md` and `CONTRIBUTING.md`
+This is Veldria, a fork of Veloren. Read the upstream `README.md` and `CONTRIBUTING.md`
 for the game itself. The fork's release and server infrastructure is described in
 `distribution/README.md` (Russian).
 

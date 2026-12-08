@@ -161,7 +161,10 @@ pub struct LoginInfo {
     pub secure_service_status: CredentialStatus,
 }
 
-/// What the panel shows
+/// What the panel shows. Only one exists at a time, so the size of the largest
+/// variant does not matter (`allow`, not `expect`: without the singleplayer
+/// feature the lint does not fire)
+#[allow(clippy::large_enum_variant)]
 pub enum View {
     Home,
     Servers,
@@ -702,13 +705,7 @@ impl Controls {
         }
     }
 
-    fn update(
-        &mut self,
-        message: Message,
-        events: &mut Vec<Event>,
-        settings: &Settings,
-        ui: &mut Ui,
-    ) {
+    fn update(&mut self, message: Message, events: &mut Vec<Event>, settings: &Settings) {
         let languages = i18n::list_localizations();
         let shown = self.read_shown(settings, &languages);
         match message {
@@ -756,12 +753,10 @@ impl Controls {
             Message::ProblemAction(action) => match action {
                 ProblemAction::Retry => {
                     self.problem = None;
-                    self.update(Message::Play, events, settings, ui);
+                    self.update(Message::Play, events, settings);
                 },
                 ProblemAction::Download => events.push(Event::OpenUrl(project::DOWNLOAD)),
-                ProblemAction::ChangeServer => {
-                    self.update(Message::ShowServers, events, settings, ui)
-                },
+                ProblemAction::ChangeServer => self.update(Message::ShowServers, events, settings),
             },
             Message::Remember(value) => {
                 self.login_info.use_secure_service = value;
@@ -826,7 +821,7 @@ impl Controls {
             Message::UseAddress => {
                 let address = self.login_info.server_draft.trim().to_owned();
                 if !address.is_empty() {
-                    self.update(Message::SelectServer(address), events, settings, ui);
+                    self.update(Message::SelectServer(address), events, settings);
                 }
             },
             Message::OpenUrl(url) => events.push(Event::OpenUrl(url)),
@@ -1052,7 +1047,7 @@ impl Controls {
             (_, View::Servers | View::Settings) => self.pending.push(Message::Back),
             (_, View::Credits { .. }) => self.view = View::Home,
             _ => {
-                if matches!(self.problem, Some(_)) {
+                if self.problem.is_some() {
                     self.problem = None;
                 }
             },
@@ -1350,7 +1345,7 @@ impl MainMenuUi {
         let pending = std::mem::take(&mut self.controls.pending);
         for message in pending {
             self.controls
-                .update(message, &mut events, &global_state.settings, &mut self.ui);
+                .update(message, &mut events, &global_state.settings);
         }
 
         let (messages, _) = self.ui.maintain(
@@ -1367,7 +1362,7 @@ impl MainMenuUi {
 
         messages.into_iter().for_each(|message| {
             self.controls
-                .update(message, &mut events, &global_state.settings, &mut self.ui)
+                .update(message, &mut events, &global_state.settings)
         });
 
         events

@@ -1,5 +1,5 @@
 [Unit]
-Description=Check for new Wise Dream client releases every 2 minutes
+Description=Check for new Veldria client releases every 2 minutes
 
 [Timer]
 OnBootSec=2min

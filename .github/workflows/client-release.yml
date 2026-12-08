@@ -231,7 +231,7 @@ jobs:
               echo "::error::release $TAG is already published; delete it first to rebuild"; exit 1
             fi
           fi
-          flags=(--draft --verify-tag --title "Wise Dream $VERSION" --notes-file release-notes.md)
+          flags=(--draft --verify-tag --title "Veldria $VERSION" --notes-file release-notes.md)
           [[ $CHANNEL == stable ]] || flags+=(--prerelease)
           gh release create "$TAG" -R "$GITHUB_REPOSITORY" "${flags[@]}" ./*.zip SHA256SUMS release.json
       - name: Verify uploads, then publish

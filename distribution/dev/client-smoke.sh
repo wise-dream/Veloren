@@ -8,11 +8,20 @@
 #   --wine           the zip is a Windows build: run the .exe under Wine (Vulkan via lavapipe;
 #                    Wine's own D3D12 shader compiler cannot build Veloren's shaders, real
 #                    Windows can)
-#   --connect ADDR   after the menu: set ADDR as the server, press "Multiplayer" and check the
-#                    handshake: the version check passes and the login dialog of the server's auth
-#                    server appears (no password is entered)
+#   --connect ADDR   after the menu: set ADDR as the server and check the handshake: the version
+#                    check passes and the server hands the client over to its login server.
+#                    0.2.0+ (login screen with name and password): the name `smoke_test` and the
+#                    password from $SMOKE_PASSWORD are entered and Enter pressed. Without
+#                    SMOKE_PASSWORD a dummy password is sent: the login server answers "wrong
+#                    password", which costs one failed attempt there, so point --connect at the
+#                    test world, not the main one. With the right password the check goes on to
+#                    the character selection. Pass the password in the environment, never as an
+#                    argument: SMOKE_PASSWORD=$(cat file) client-smoke.sh --connect ...
+#                    0.1.0 (old menu): "Multiplayer" is pressed and the login dialog of the login
+#                    server must appear; no password is entered.
 #
-# OUTDIR gets menu.png, connect.png, client.log and result.txt; exit code 0 = all checks passed.
+# OUTDIR gets menu.png, connect.png (+ charselect.png), client.log and result.txt; exit code 0 =
+# all checks passed.
 # Images: distribution/dev/clienttest (Ubuntu 22.04 desktop libs) and distribution/dev/wintest.
 set -euo pipefail
 
@@ -55,16 +64,33 @@ if [[ -n ${CONNECT:-} ]]; then
     pkill -f veloren-voxygen; sleep 3
     sed -i "s|default_server: \"[^\"]*\"|default_server: \"$CONNECT\"|" userdata/voxygen/settings.ron
     grep -o 'default_server: "[^"]*"' userdata/voxygen/settings.ron >>/out/client.log
-    run & wait_menu
-    xdotool mousemove 639 321 click 1          # "Multiplayer"
-    sleep 25
-    import -window root /out/connect.png
+    if grep -q '^login-problem-retry' assets/voxygen/i18n/en/login.ftl 2>/dev/null; then
+        # 0.2.0+: name and password on the login screen; repeat start = focus in the password
+        sed -i 's|username: "[^"]*"|username: "smoke_test"|' userdata/voxygen/settings.ron
+        echo "login screen: 0.2.0+" >>/out/client.log
+        run & wait_menu
+        # from stdin: the password never shows up in a process list
+        printf %s "${SMOKE_PASSWORD:-smoke-test-not-a-password}" | xdotool type --delay 40 --file -
+        xdotool key Return
+        sleep 25
+        import -window root /out/connect.png
+        if [[ -n ${SMOKE_PASSWORD:-} ]]; then
+            for _ in $(seq 1 24); do grep -q 'Initial sync done' /out/client.log && break; sleep 5; done
+            sleep 15
+            import -window root /out/charselect.png
+        fi
+    else
+        run & wait_menu
+        xdotool mousemove 639 321 click 1          # "Multiplayer"
+        sleep 25
+        import -window root /out/connect.png
+    fi
 fi
 pkill -f veloren-voxygen; sleep 2
 EOS
 chmod +x "$OUT/.run.sh"
 
-timeout 420 docker run --rm --cpus 4 --memory 6g -e CONNECT="$CONNECT" \
+timeout 600 docker run --rm --cpus 4 --memory 6g -e CONNECT="$CONNECT" -e SMOKE_PASSWORD \
     -v "$ZIP:/in/game.zip:ro" -v "$OUT/.run.sh:/in/run.sh:ro" -v "$OUT:/out" "$IMAGE" /in/run.sh >/dev/null 2>&1 || true
 rm -f "$OUT/.run.sh"
 sed -i 's/\x1b\[[0-9;]*m//g' "$OUT/client.log" 2>/dev/null || true
@@ -87,7 +113,11 @@ check() { # description, command...
         else
             echo "ok    version check: client and server report the same commit"
         fi
-        check "server handed over to its auth server (login dialog)" grep -q 'Auth Server: Some' "$OUT/client.log"
+        check "server handed over to its auth server" grep -q 'Auth Server: Some' "$OUT/client.log"
+        if [[ -n ${SMOKE_PASSWORD:-} ]]; then
+            check "login accepted, character selection loaded" grep -q 'Initial sync done' "$OUT/client.log"
+            check "character selection screenshot taken" test -s "$OUT/charselect.png"
+        fi
     fi
     (( ok )) && echo "RESULT: PASS" || echo "RESULT: FAIL"
 } | tee "$OUT/result.txt"

@@ -183,7 +183,6 @@ pub fn wide_button<'a, M: Clone + 'a>(
     )
 }
 
-#[expect(clippy::too_many_arguments)]
 fn button_impl<'a, M: Clone + 'a>(
     state: &'a mut button::State,
     kind: ButtonKind,

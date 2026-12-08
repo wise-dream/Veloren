@@ -16,6 +16,9 @@ on:
   push:
     # `dev-*`, not `dev/*`: a branch `dev/x` cannot exist next to the branch `dev`
     branches: ["dev", "dev-*"]
+    # A push of only docs builds nothing: the last test build and the test server keep the same
+    # commit, so they still match
+    paths-ignore: ["docs/**", "**.md"]
   workflow_dispatch:
     inputs:
       ref:

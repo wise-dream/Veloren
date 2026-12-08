@@ -1,5 +1,5 @@
 [Unit]
-Description=Wise Dream: import new client releases from GitHub, update the site (vdist sync)
+Description=Veldria: import new client releases from GitHub, update the site (vdist sync)
 Documentation=https://github.com/wise-dream/veloren/blob/master/distribution/README.md
 After=network-online.target
 Wants=network-online.target

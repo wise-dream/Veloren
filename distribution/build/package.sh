@@ -108,8 +108,8 @@ may warn about an unsigned app: "More info" -> "Run anyway".'
 else
     run_text='Запуск: распакуйте архив в отдельную папку и запустите ./veloren-voxygen
 (из файлового менеджера или терминала):
-    mkdir -p ~/Games/wise-dream && unzip FILE.zip -d ~/Games/wise-dream
-    cd ~/Games/wise-dream && ./veloren-voxygen
+    mkdir -p ~/Games/veldria && unzip FILE.zip -d ~/Games/veldria
+    cd ~/Games/veldria && ./veloren-voxygen
 Нужны драйверы с поддержкой Vulkan (или OpenGL), libasound2 и libudev (есть в любом
 настольном дистрибутиве).'
     run_text_en='Run: extract the archive into its own folder and start ./veloren-voxygen (needs Vulkan or OpenGL

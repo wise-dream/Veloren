@@ -64,7 +64,9 @@ ds::labeled_with("Пароль сервера", Some(remember_checkbox), field, 
 - `choice_button(state, content, selected, focused, on_press)` — вариант в группе:
   - сервер в списке, размер интерфейса, окно или экран;
   - выбранный: `SOIL` с рамкой `SUN`, остальные — рамка `LINE`;
-  - недоступный вариант (не помещается на экране) не нажимается.
+  - недоступный вариант (не помещается на экране) не нажимается: `on_press = None`, рамка
+    `LINE_SOFT`. Подпись тоже гаснет — `BONE_FAINT`. `ds::body` задаёт цвет явно, поэтому
+    подпись недоступного варианта красят сами: `ds::body(..).color(iced(BONE_FAINT))`.
 - `checkbox(state, checked, label, fonts, focused, on_press)` — квадрат 20 и подпись `LABEL`.
   Нажимается вся строка.
 
