@@ -19,13 +19,44 @@
 #          once from the main server's configs), /usr/local/bin/veloren-test, veloren-test-cd.service
 set -euo pipefail
 
-DOMAINS=${DOMAINS:-"veloren.wise-dream.site 95-216-13-167.sslip.io"}
+DOMAINS=${DOMAINS:-"veloren.wise-dream.site veldria.wise-dream.site 95-216-13-167.sslip.io"}
 DIST=/opt/veloren/dist
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
 
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
 log() { printf '\e[32m==>\e[0m %s\n' "$*"; }
+
+nginx_site() { # nginx config of the site: one HTTPS block per name in DOMAINS that has a certificate
+    log "nginx"
+    install -m 0644 "$HERE/nginx/veloren-dist-site.conf" /etc/nginx/snippets/veloren-dist-site.conf
+    install -m 0644 "$HERE/nginx/veloren-dist-headers.conf" /etc/nginx/snippets/veloren-dist-headers.conf
+    blocks=""
+    for d in $DOMAINS; do
+        if [[ -s /etc/letsencrypt/live/$d/fullchain.pem ]]; then
+            blocks+=$(sed "s/@DOMAIN@/$d/g" "$HERE/nginx/https-block.conf.in")$'\n'
+            echo "    https://$d/"
+        else
+            echo "    $d: no certificate yet (see distribution/README.md, 'Домен'), HTTP->HTTPS redirect only"
+        fi
+    done
+    [[ -n $blocks ]] || { echo "no domain has a certificate" >&2; exit 1; }
+    conf=$(sed -e "s/@ALL_DOMAINS@/$DOMAINS/" "$HERE/nginx/veloren-dist.conf.in")
+    conf=${conf/@HTTPS_BLOCKS@/$blocks}
+    printf '%s\n' "$conf" >/etc/nginx/sites-available/veloren-dist.new
+    mv /etc/nginx/sites-available/veloren-dist.new /etc/nginx/sites-available/veloren-dist
+    ln -sfn /etc/nginx/sites-available/veloren-dist /etc/nginx/sites-enabled/veloren-dist
+    if ! nginx -t 2>/tmp/veloren-dist-nginx-test.log; then
+        cat /tmp/veloren-dist-nginx-test.log >&2
+        rm -f /etc/nginx/sites-enabled/veloren-dist
+        echo "nginx config test failed: veloren-dist disabled again, other sites untouched" >&2
+        exit 1
+    fi
+    systemctl reload nginx
+}
+
+# Only the nginx part, e.g. after a certificate for a new name (add-domain.sh): install.sh --nginx
+if [[ ${1:-} == --nginx ]]; then nginx_site; exit 0; fi
 
 log "files in $DIST"
 install -d -m 0755 "$DIST" "$DIST/bin" "$DIST/public" "$DIST/public/downloads" "$DIST/state" "$DIST/staging"
@@ -42,31 +73,7 @@ rm -rf "$DIST/site.old"
 mv "$tmp" "$DIST/site"
 rm -rf "$DIST/site.old"
 
-log "nginx"
-install -m 0644 "$HERE/nginx/veloren-dist-site.conf" /etc/nginx/snippets/veloren-dist-site.conf
-install -m 0644 "$HERE/nginx/veloren-dist-headers.conf" /etc/nginx/snippets/veloren-dist-headers.conf
-blocks=""
-for d in $DOMAINS; do
-    if [[ -s /etc/letsencrypt/live/$d/fullchain.pem ]]; then
-        blocks+=$(sed "s/@DOMAIN@/$d/g" "$HERE/nginx/https-block.conf.in")$'\n'
-        echo "    https://$d/"
-    else
-        echo "    $d: no certificate yet (see distribution/README.md, 'Домен'), HTTP->HTTPS redirect only"
-    fi
-done
-[[ -n $blocks ]] || { echo "no domain has a certificate" >&2; exit 1; }
-conf=$(sed -e "s/@ALL_DOMAINS@/$DOMAINS/" "$HERE/nginx/veloren-dist.conf.in")
-conf=${conf/@HTTPS_BLOCKS@/$blocks}
-printf '%s\n' "$conf" >/etc/nginx/sites-available/veloren-dist.new
-mv /etc/nginx/sites-available/veloren-dist.new /etc/nginx/sites-available/veloren-dist
-ln -sfn /etc/nginx/sites-available/veloren-dist /etc/nginx/sites-enabled/veloren-dist
-if ! nginx -t 2>/tmp/veloren-dist-nginx-test.log; then
-    cat /tmp/veloren-dist-nginx-test.log >&2
-    rm -f /etc/nginx/sites-enabled/veloren-dist
-    echo "nginx config test failed: veloren-dist disabled again, other sites untouched" >&2
-    exit 1
-fi
-systemctl reload nginx
+nginx_site
 
 log "systemd timers"
 for unit in vdist-sync.service vdist-sync.timer vdist-status.service vdist-status.timer; do

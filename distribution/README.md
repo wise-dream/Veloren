@@ -392,7 +392,8 @@ vdist withdraw 0.2.0 --reason "вылетает на старте"
 
 Основной адрес — `https://veloren.wise-dream.site/` (A-запись в DNS-зоне wise-dream.site,
 Namecheap; меняется только вручную в панели регистратора). Тот же сайт отвечает и на
-`https://95-216-13-167.sslip.io/` — это имя не требует DNS. Под ним же сейчас объявлен сервер
+`https://veldria.wise-dream.site/` (по названию проекта; ссылки и `canonical` ведут на основной
+адрес) и на `https://95-216-13-167.sslip.io/` — это имя не требует DNS. Под ним же сейчас объявлен сервер
 авторизации основного мира (`:14010`). При выпуске 0.2.0 он переезжает на
 `https://veloren.wise-dream.site:14010`: клиентов 0.1.0 в ходу нет, переходный период не нужен.
 План — `docs/design/LOGIN_SCREEN.md`, «Перенос сервера входа на домен проекта».
@@ -404,8 +405,15 @@ Namecheap; меняется только вручную в панели реги
 - Адрес в ссылках `manifest.json`, `canonical` и `og:url` — `base_url` в
   `distribution/site/site.json`; в `README.txt` архивов — `SITE_URL` в `distribution/release.env`.
 
-Добавить ещё одно имя: A-запись → `certbot certonly --nginx -d <имя>` → дописать в `DOMAINS` →
-`sudo distribution/server/install.sh`.
+Добавить ещё одно имя:
+
+1. Дописать его в `DOMAINS` в `install.sh`, запустить `sudo distribution/server/install.sh --nginx`
+   (только конфиг nginx сайта; пока нет сертификата, имя получает только редирект).
+2. A-запись у регистратора → IP сервера. Это делается вручную.
+3. `systemd-run --unit add-domain-<имя> distribution/server/add-domain.sh <имя>`. Можно
+   запустить сразу, не дожидаясь DNS. Скрипт ждёт A-запись до 48 ч, спрашивая NS зоны,
+   получает сертификат (`certbot certonly --nginx`) и пересобирает nginx. Ход —
+   `journalctl -u add-domain-<имя>`.
 
 ## Файлы на сервере
 
