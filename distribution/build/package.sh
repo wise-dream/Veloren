@@ -117,9 +117,9 @@ drivers, libasound2 and libudev).'
 fi
 run_text=${run_text//FILE/$name}
 
-# The login screen opens with the main world in stable builds and with the test world ("Game
-# server") in the others (project.rs: default_preset). Login: own account per player
-# (docs/design/ACCOUNTS.md); the main login server switches to accounts at the 0.2.0 release.
+# The login screen opens with the main world in stable builds and with the test world (the same
+# name with the tag "Test") in the others (project.rs: default_preset). Login: own account per player
+# (docs/design/ACCOUNTS.md); the main login server switches to accounts at the 0.1.1 release.
 account_text='В первый раз выберите «Новый игрок», придумайте имя (3–32 символа: латиница, цифры,
 _ и -) и пароль (не короче 8 знаков) и нажмите «Создать и играть». В следующий раз — «Вход».
 Восстановить пароль нельзя: сохраните его. Учётная запись на veloren.net не нужна.'
@@ -127,16 +127,16 @@ account_text_en='The first time choose "New player", pick a name (3-32 character
 _ and -) and a password (8+ characters), then "Create and play"; later use "Log in". A lost
 password cannot be recovered. Settings and saves live in ./userdata next to the game.'
 if [[ $channel == stable ]]; then
-    login_text="Вход: на экране входа уже выбран основной мир.
+    login_text="Вход: на экране входа уже выбран «Мир Veldria».
 $account_text"
-    login_text_en="Log in on the start screen: the main world is selected.
+    login_text_en="Log in on the start screen: \"World of Veldria\" is selected.
 $account_text_en"
 else
-    login_text="Вход: это тестовая сборка, на экране входа уже выбран игровой сервер, где первыми
-выходят новые версии. Основной мир — «Сменить ›» над формой.
+    login_text="Вход: это тестовая сборка, на экране входа выбран тестовый мир (метка «Тест»):
+его персонажи и сам мир могут быть сброшены. Основной мир — «Сменить ›» над формой.
 $account_text"
-    login_text_en="Log in on the start screen: this test build has the game server for new versions
-selected (\"Change\" switches to the main world).
+    login_text_en="Log in on the start screen: this test build has the test world selected (tag
+\"Test\"): its characters and the world itself may be reset. \"Change\" switches to the main world.
 $account_text_en"
 fi
 

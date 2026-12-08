@@ -82,7 +82,7 @@ def status_block(status, stable, site):
             f'<p class="status-details" data-status-details>{e(details)}</p>'
             f'<dl class="status-facts">'
             f'<div><dt>Адрес</dt><dd><span class="pixel">{e(site["server_address"])}</span></dd></div>'
-            f'<div><dt>Вход</dt><dd>любое имя и общий пароль сервера, его выдаёт администратор</dd></div>'
+            f'<div><dt>Вход</dt><dd>своё имя и пароль: учётная запись создаётся в игре, «Новый игрок»</dd></div>'
             f'<div><dt>Проверено</dt><dd data-status-checked>{e(checked[11:16] + " UTC") if checked else "—"}</dd></div>'
             f'</dl></div>')
 

@@ -120,7 +120,7 @@ jobs:
           ls -l out
       - uses: actions/upload-artifact@v4
         with:
-          name: veloren-wd-${{ steps.v.outputs.version }}-${{ matrix.platform }}
+          name: veldria-${{ steps.v.outputs.version }}-${{ matrix.platform }}
           path: out/*.zip
           retention-days: 14
           compression-level: 0

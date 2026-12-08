@@ -10,7 +10,7 @@
 #                    Windows can)
 #   --connect ADDR   after the menu: set ADDR as the server and check the handshake: the version
 #                    check passes and the server hands the client over to its login server.
-#                    0.2.0+ (login screen with name and password): the name `smoke_test` and the
+#                    0.1.1+ (login screen with name and password): the name `smoke_test` and the
 #                    password from $SMOKE_PASSWORD are entered and Enter pressed; on a login
 #                    server with accounts (the test world) that account must exist:
 #                    `veloren-test auth passwd smoke_test` with the same password. Without
@@ -67,9 +67,9 @@ if [[ -n ${CONNECT:-} ]]; then
     sed -i "s|default_server: \"[^\"]*\"|default_server: \"$CONNECT\"|" userdata/voxygen/settings.ron
     grep -o 'default_server: "[^"]*"' userdata/voxygen/settings.ron >>/out/client.log
     if grep -q '^login-problem-retry' assets/voxygen/i18n/en/login.ftl 2>/dev/null; then
-        # 0.2.0+: name and password on the login screen; repeat start = focus in the password
+        # 0.1.1+: name and password on the login screen; repeat start = focus in the password
         sed -i 's|username: "[^"]*"|username: "smoke_test"|' userdata/voxygen/settings.ron
-        echo "login screen: 0.2.0+" >>/out/client.log
+        echo "login screen: 0.1.1+" >>/out/client.log
         run & wait_menu
         # from stdin: the password never shows up in a process list
         printf %s "${SMOKE_PASSWORD:-smoke-test-not-a-password}" | xdotool type --delay 40 --file -

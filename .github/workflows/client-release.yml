@@ -1,7 +1,7 @@
 # Builds, checks, packages and publishes the game client of this fork.
 #
 #   git tag -a wd-v0.1.0 -m "..." && git push origin wd-v0.1.0      -> stable release
-#   git tag -a wd-v0.2.0-rc.1 -m "..." && git push origin wd-v0.2.0-rc.1  -> experimental release
+#   git tag -a wd-v0.1.1-rc.1 -m "..." && git push origin wd-v0.1.1-rc.1  -> experimental release
 #   Actions -> Client release -> Run workflow (tag, publish=false)   -> build + checks only
 #
 # A GitHub release is created only after every required platform built, passed the checks and was
