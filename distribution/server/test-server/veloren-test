@@ -9,6 +9,10 @@
 #   veloren-test logs             game server log (follow)
 #   veloren-test stop | start     stop the test server to free CPU/RAM, start it again
 #   veloren-test reset            wipe the test world and characters (configs and admins stay)
+#   veloren-test purge-characters [--yes]
+#                                 delete all characters and their data, keep the world, configs and
+#                                 accounts: the same procedure as on the main server at a release
+#                                 (/opt/veloren/scripts/purge-characters.py; backup in ./backups)
 #   veloren-test auth list|passwd NAME|delete NAME|logs|build|start|stop
 #                                 the test login server (port 14110, player accounts): accounts,
 #                                 a new password for a player who lost theirs (read from the prompt
@@ -62,7 +66,7 @@ status() {
     [[ -n $failed ]] && echo "failed:   ${failed:0:12} (not retried until the target changes or: veloren-test deploy --force)"
     printf 'protocol: '
     python3 /opt/veloren/scripts/probe.py 127.0.0.1 "$PORT" --timeout 5 2>&1 | head -3 | tr '\n' ' '; echo
-    echo "connect:  95.216.13.167:$PORT (0.2.0+: Change > Game server; 0.1.0: Multiplayer > server address)"
+    echo "connect:  95.216.13.167:$PORT (0.1.1+: Change > World of Veldria [Test]; 0.1.0: Multiplayer > server address)"
 }
 
 cmd=${1:-status}; shift || true
@@ -95,6 +99,16 @@ case $cmd in
         tar -czf "$ROOT/backups/userdata-$(date -u +%Y%m%dT%H%M%SZ)-before-reset.tar.gz" --numeric-owner -C "$ROOT" userdata
         rm -rf "$ROOT/userdata/server/saves" "$ROOT/userdata/server/rtsim"
         dc up -d server; echo "world reset; backup in $ROOT/backups" ;;
+    purge-characters)
+        P=/opt/veloren/scripts/purge-characters.py
+        [[ -f $P ]] || die "no $P (distribution/server/install.sh)"
+        yes=(); [[ ${2:-} == --yes ]] && yes=(--yes)
+        dc stop server
+        rc=0
+        python3 -I "$P" "$ROOT/userdata/server/saves/db.sqlite" --backup-dir "$ROOT/backups" \
+            --report "$ROOT/backups/purge-$(date -u +%Y%m%dT%H%M%SZ).json" "${yes[@]}" || rc=$?
+        dc up -d server; status
+        exit $rc ;;
     auth)
         ex() { if [[ -t 0 ]]; then dc exec auth python3 -I /app/authd.py "$@"; else dc exec -T auth python3 -I /app/authd.py "$@"; fi; }
         name_arg() { [[ ${1:-} =~ ^[A-Za-z0-9_-]{3,32}$ ]] || die "usage: veloren-test auth $2 NAME"; }

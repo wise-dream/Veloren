@@ -164,6 +164,17 @@ class AccountsMode(Base):
             t.join()
         self.assertEqual(sorted(results), [201, 409, 409, 409])
 
+    def test_remove_shared_password(self):
+        r = cli("remove-shared")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("removed", r.stdout)
+        self.assertNotIn("shared", authd._read_json(authd.SECRETS, {}))
+        self.assertIn("boss", authd._read_json(authd.SECRETS, {})["admins"], "admins stay")
+        self.assertIn("shared password: NOT SET", cli("list").stdout)
+        self.assertEqual(self.login("Somebody", "shared")[0], 404)
+        self.assertEqual(self.register("Alice")[0], 201)
+        self.assertEqual(self.login("Alice")[0], 200, "accounts work without it")
+
     def test_health_without_shared_password(self):
         authd._write_json(authd.SECRETS, {})
         self.assertEqual(get("/health"), 200)
@@ -188,8 +199,88 @@ class AccountsMode(Base):
         self.assertIn("accounts: 2", cli("list").stdout)
 
 
+class Direct:
+    """Runs the handler's logic as if a request came from any address: over HTTP every test request
+    comes from 127.0.0.1."""
+
+    def reply(self, code, obj=None, text=None):
+        return code, text or ""
+
+
+def login_from(ip, name, pw="alice"):
+    return authd.Handler.generate_token(Direct(), ip, {"username": name, "password": PW[pw]})
+
+
+class BruteForce(Base):
+    """Guessing passwords: the limits of generate_token (docs/design/ACCOUNTS.md)."""
+
+    def setUp(self):
+        super().setUp()
+        self.assertEqual(self.register("Alice")[0], 201)
+
+    def test_failures_block_the_address(self):
+        codes = [login_from("203.0.113.5", "Alice", "other")[0] for _ in range(6)]
+        self.assertEqual(codes, [401] * 6)
+        code, body = login_from("203.0.113.5", "Alice")
+        self.assertEqual(code, 429, "even the right password waits out the block")
+        self.assertIn("from your IP", body)
+        self.assertEqual(login_from("198.51.100.7", "Alice")[0], 200, "other addresses are not blocked")
+
+    def test_failures_block_the_network(self):
+        self.assertEqual(self.register("Bob")[0], 201)
+        for host in range(1, 17):           # 16 wrong passwords from one /24, 8 per nickname
+            login_from(f"203.0.113.{host}", "Alice" if host % 2 else "Bob", "other")
+        code, body = login_from("203.0.113.200", "Alice")
+        self.assertEqual(code, 429)
+        self.assertIn("network", body)
+
+    def test_failures_block_the_nickname_from_any_address(self):
+        for i in range(11):                  # one attempt from each of 11 networks
+            self.assertEqual(login_from(f"10.{i}.0.1", "Alice", "other")[0], 401)
+        code, body = login_from("192.0.2.1", "Alice")
+        self.assertEqual(code, 429)
+        self.assertIn("for this nickname", body)
+        self.assertEqual(login_from("192.0.2.1", "Bob")[0], 404, "other names are not blocked")
+
+    def test_global_lockdown_lets_known_addresses_in(self):
+        self.assertEqual(login_from("192.0.2.10", "Alice")[0], 200)   # known address from now on
+        saved, authd.GLOBAL_FAILS = authd.GLOBAL_FAILS, 5
+        try:
+            # Wrong passwords from all over the place. Only those count: probing names that have
+            # no account counts per address (test_failures_block_the_address)
+            for i in range(6):
+                login_from(f"10.{i}.0.1", "Alice", "other")
+            code, body = login_from("192.0.2.99", "Alice")
+            self.assertEqual(code, 429)
+            self.assertIn("temporarily refusing", body)
+            self.assertEqual(login_from("192.0.2.10", "Alice")[0], 200)
+        finally:
+            authd.GLOBAL_FAILS = saved
+
+    def test_log_has_no_passwords(self):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            self.register("Carol", "other")
+            self.login("Carol", "other")
+            self.login("Carol")
+            code, body = self.login("Carol", "other")
+            token = str(json.loads(body)["token"]["unique"])
+            post("/verify", {"token": json.loads(body)["token"]})
+        text = out.getvalue()
+        self.assertIn("login OK", text, "the log was captured")
+        for secret in ("something else", "alice-password", PW["other"], PW["alice"], token):
+            self.assertNotIn(secret, text)
+
+
 class SharedMode(Base):
     mode = "shared"
+
+    def test_shared_password_cannot_be_removed(self):
+        r = cli("remove-shared")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("shared", authd._read_json(authd.SECRETS, {}))
 
     def test_register_is_refused(self):
         code, body = self.register("Alice")

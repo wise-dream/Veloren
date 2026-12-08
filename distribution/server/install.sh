@@ -83,6 +83,8 @@ systemctl daemon-reload
 systemctl enable --now vdist-sync.timer vdist-status.timer
 
 log "game server deploy script"
+# Deletes all characters of a server at a release that starts the world over (both servers use it)
+install -m 0755 "$HERE/game/purge-characters.py" /opt/veloren/scripts/purge-characters.py
 if ! cmp -s "$HERE/game/deploy.sh" /opt/veloren/scripts/deploy.sh; then
     [[ -f /opt/veloren/scripts/deploy.sh ]] && cp -p /opt/veloren/scripts/deploy.sh "/opt/veloren/scripts/deploy.sh.bak-$(date -u +%Y%m%d%H%M%S)"
     # New inode: a deploy that is running right now keeps reading its old copy.

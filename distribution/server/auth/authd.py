@@ -32,8 +32,9 @@ In both modes:
     accounts per IP, per subnet and overall; per IP on the other endpoints;
   * tokens: random u64, single-use, valid 120 s.
 
-CLI (inside the container): serve | set-shared | add-admin NAME | remove-admin NAME | passwd NAME |
-delete NAME | list | forget NAME | reserve NAME | unreserve NAME | prehash | selftest
+CLI (inside the container): serve | set-shared | remove-shared | add-admin NAME | remove-admin NAME |
+passwd NAME | delete NAME | list | forget NAME | reserve NAME | unreserve NAME | prehash | selftest
+(remove-shared: accounts mode only; deletes the shared password, so it cannot come back into use)
 Passwords are read from stdin, never from argv/env.
 """
 import argparse
@@ -505,8 +506,8 @@ def read_password(prompt, confirm=True, min_len=12):
 
 def main():
     ap = argparse.ArgumentParser(description="Veloren private auth server")
-    ap.add_argument("cmd", choices=["serve", "set-shared", "add-admin", "remove-admin", "passwd", "delete", "list",
-                                    "prehash", "selftest", "forget", "reserve", "unreserve"])
+    ap.add_argument("cmd", choices=["serve", "set-shared", "remove-shared", "add-admin", "remove-admin", "passwd",
+                                    "delete", "list", "prehash", "selftest", "forget", "reserve", "unreserve"])
     ap.add_argument("name", nargs="?")
     ap.add_argument("--port", type=int, default=14010)
     a = ap.parse_args()
@@ -574,6 +575,12 @@ def main():
         print("shared password updated (active immediately)")
         if len(pw) < 8:
             print("WARNING: short shared password; brute force is slowed only by the rate limits")
+    elif a.cmd == "remove-shared":  # after the switch to accounts: the shared password goes for good
+        if MODE != "accounts":
+            sys.exit("AUTH_MODE is not 'accounts': players still log in with the shared password, keep it")
+        removed = sec.pop("shared", None) is not None
+        _write_json(SECRETS, sec)
+        print("shared password removed (active immediately)" if removed else "no shared password was set")
     elif a.cmd == "add-admin":
         if not name_ok(a.name):
             sys.exit("admin name must be 3-32 chars [A-Za-z0-9_-]")
