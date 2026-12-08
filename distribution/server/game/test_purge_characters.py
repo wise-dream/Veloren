@@ -4,6 +4,7 @@ characters laid out as server/src/persistence/character/mod.rs creates them.
 
     python3 distribution/server/game/test_purge_characters.py
 """
+import json
 import os
 import pathlib
 import re
@@ -116,6 +117,10 @@ class Purge(unittest.TestCase):
         self.assertEqual(os.stat(b).st_mode & 0o777, 0o600)
         self.assertEqual(self.count("character", b), 3)
         self.assertEqual(self.count("item", b), items_before)
+        # the report counts what was deleted
+        report = json.load(open(os.path.join(self.dir, "r.json")))
+        self.assertEqual(report["deleted"]["item"], items_before - 1)
+        self.assertEqual(report["deleted"]["character"], 3)
 
     def test_dry_run_changes_nothing(self):
         r = self.run_purge("--dry-run")

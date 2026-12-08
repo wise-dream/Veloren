@@ -132,14 +132,16 @@ def purge(db):
         "DELETE FROM body WHERE body_id IN (SELECT id FROM purge_chars UNION SELECT id FROM purge_pets)"
     ).rowcount
     # Every item of a character lives in the tree under its pseudo-container (item_id = character id)
-    done["item"] = db.execute("""
+    db.execute("""
         WITH RECURSIVE tree(item_id) AS (
             SELECT item_id FROM item WHERE item_id IN (SELECT id FROM purge_chars)
             UNION
             SELECT item.item_id FROM item JOIN tree ON item.parent_container_item_id = tree.item_id
             WHERE item.item_id != item.parent_container_item_id
         )
-        DELETE FROM item WHERE item_id IN (SELECT item_id FROM tree)""").rowcount
+        DELETE FROM item WHERE item_id IN (SELECT item_id FROM tree)""")
+    # rowcount is -1 for a statement that starts with WITH: ask SQLite
+    done["item"] = db.execute("SELECT changes()").fetchone()[0]
     # Ids of deleted things: the rows only reserve the id, sqlite_sequence keeps it from coming back
     done["entity"] = db.execute("""
         DELETE FROM entity WHERE
