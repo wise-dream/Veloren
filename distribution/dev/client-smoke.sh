@@ -11,7 +11,9 @@
 #   --connect ADDR   after the menu: set ADDR as the server and check the handshake: the version
 #                    check passes and the server hands the client over to its login server.
 #                    0.2.0+ (login screen with name and password): the name `smoke_test` and the
-#                    password from $SMOKE_PASSWORD are entered and Enter pressed. Without
+#                    password from $SMOKE_PASSWORD are entered and Enter pressed; on a login
+#                    server with accounts (the test world) that account must exist:
+#                    `veloren-test auth passwd smoke_test` with the same password. Without
 #                    SMOKE_PASSWORD a dummy password is sent: the login server answers "wrong
 #                    password", which costs one failed attempt there, so point --connect at the
 #                    test world, not the main one. With the right password the check goes on to

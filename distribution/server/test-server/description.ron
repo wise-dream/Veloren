@@ -2,11 +2,11 @@ V2((
     default_locale: "en",
     descriptions: {
         "en": (
-            motd: "Veldria TEST server: progress here may be wiped at any time.",
+            motd: "Welcome to Veldria! New versions of the game arrive here first; the world sometimes starts over.",
             rules: None,
         ),
         "ru": (
-            motd: "Тестовый сервер Veldria: мир и персонажи здесь могут быть стёрты в любой момент.",
+            motd: "Добро пожаловать в Veldria! Новые версии игры выходят здесь первыми; мир иногда начинается заново.",
             rules: None,
         ),
     },

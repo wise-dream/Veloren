@@ -9,9 +9,10 @@
 #   veloren-test logs             game server log (follow)
 #   veloren-test stop | start     stop the test server to free CPU/RAM, start it again
 #   veloren-test reset            wipe the test world and characters (configs and admins stay)
-#   veloren-test auth set-password|list|logs|start|stop
-#                                 the test login server (port 14110): its own shared password for
-#                                 testers (read from the prompt or stdin, never an argument)
+#   veloren-test auth list|passwd NAME|delete NAME|logs|build|start|stop
+#                                 the test login server (port 14110, player accounts): accounts,
+#                                 a new password for a player who lost theirs (read from the prompt
+#                                 or stdin, never an argument), rebuild its image from ./auth-src
 set -euo pipefail
 
 ROOT=/opt/veloren-test
@@ -61,7 +62,7 @@ status() {
     [[ -n $failed ]] && echo "failed:   ${failed:0:12} (not retried until the target changes or: veloren-test deploy --force)"
     printf 'protocol: '
     python3 /opt/veloren/scripts/probe.py 127.0.0.1 "$PORT" --timeout 5 2>&1 | head -3 | tr '\n' ' '; echo
-    echo "connect:  95.216.13.167:$PORT (0.2.0+: Change > Test world; 0.1.0: Multiplayer > server address)"
+    echo "connect:  95.216.13.167:$PORT (0.2.0+: Change > Game server; 0.1.0: Multiplayer > server address)"
 }
 
 cmd=${1:-status}; shift || true
@@ -96,13 +97,17 @@ case $cmd in
         dc up -d server; echo "world reset; backup in $ROOT/backups" ;;
     auth)
         ex() { if [[ -t 0 ]]; then dc exec auth python3 -I /app/authd.py "$@"; else dc exec -T auth python3 -I /app/authd.py "$@"; fi; }
+        name_arg() { [[ ${1:-} =~ ^[A-Za-z0-9_-]{3,32}$ ]] || die "usage: veloren-test auth $2 NAME"; }
         case ${1:-list} in
-            set-password) ex set-shared ;;
             list) ex list ;;
+            passwd) name_arg "${2:-}" passwd; ex passwd "$2" ;;
+            delete) name_arg "${2:-}" delete; ex delete "$2" ;;
+            set-password) ex set-shared ;;   # shared password: only used if AUTH_MODE is switched back
             logs) docker logs --tail 100 veloren-test-auth 2>&1 ;;
+            build) docker build -q -t veloren-auth:test "$ROOT/auth-src" && dc up -d auth ;;
             start) dc up -d auth ;;
             stop) dc stop auth ;;
-            *) die "usage: veloren-test auth set-password|list|logs|start|stop" ;;
+            *) die "usage: veloren-test auth list|passwd NAME|delete NAME|logs|build|start|stop" ;;
         esac ;;
-    *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+    *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

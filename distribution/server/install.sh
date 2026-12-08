@@ -111,7 +111,7 @@ if [[ ${TEST_SERVER:-1} == 1 ]]; then
         python3 - "$P/server/server_config/settings.ron" "$T/userdata/server/server_config/settings.ron" <<'PY'
 import re, sys
 s = open(sys.argv[1]).read()
-s = re.sub(r'server_name: "[^"]*"', 'server_name: "Veldria test server"', s)
+s = re.sub(r'server_name: "[^"]*"', 'server_name: "Veldria"', s)
 s = re.sub(r'max_players: \d+', 'max_players: 10', s)
 # Own login server of the test world (service `auth` in test-server/compose.yaml)
 s = re.sub(r'auth_server_address: [^\n]*', 'auth_server_address: Some("https://veloren.wise-dream.site:14110"),', s)
@@ -122,8 +122,11 @@ PY
         install -m 0644 -o 14004 -g 14004 "$HERE/test-server/description.ron" "$T/userdata/server/server_config/description.ron"
         chown 14004:14004 "$T/userdata/server/server_config/settings.ron"
     fi
-    # Test login server: own data, certificate of the site domain (renewed by certbot's hook)
+    # Test login server: own data, certificate of the site domain (renewed by certbot's hook), and
+    # the program of this branch, built as veloren-auth:test (never the main server's image)
     install -d -m 0750 -o 14010 -g 14010 "$T/auth" "$T/auth/data"
+    install -d -m 0755 "$T/auth-src"
+    install -m 0644 "$HERE/auth/authd.py" "$HERE/auth/test_authd.py" "$HERE/auth/Dockerfile" "$T/auth-src/"
     install -m 0755 "$HERE/test-server/auth-cert-hook.sh" "$T/auth-cert-hook.sh"
     RENEWAL=/etc/letsencrypt/renewal/veloren.wise-dream.site.conf
     if [[ -f $RENEWAL ]]; then
@@ -135,9 +138,10 @@ PY
     fi
     systemctl daemon-reload
     systemctl enable -q --now veloren-test-cd.service
+    docker build -q -t veloren-auth:test "$T/auth-src"     # runs the login server's tests too
     docker compose --project-directory "$T" -f "$T/compose.yaml" up -d auth
     echo "    veloren-test status | veloren-test deploy <ref> | veloren-test follow dev"
-    echo "    test login server: set the testers' shared password once: veloren-test auth set-password"
+    echo "    test login server: players create accounts in the game; veloren-test auth list|passwd NAME"
 fi
 
 log "render"

@@ -1,14 +1,16 @@
 # Test game server: same image format and hardening as the main server (/opt/veloren/compose.yaml),
 # its own world, characters DB and configs in /opt/veloren-test, port 14104, and its own login
-# server (port 14110) with its own shared password, so testers never need the main password.
-# Managed by `veloren-test` (see distribution/README.md).
+# server (port 14110) with player accounts (docs/design/ACCOUNTS.md), so testers never need the
+# main password. Managed by `veloren-test` (see distribution/README.md).
 name: veloren-test
 services:
   auth:
-    # Same program and image as the main login server (built by /opt/veloren/compose.yaml from
-    # /opt/veloren/auth), separate data. Announced by the test server as
+    # authd.py of this branch (distribution/server/auth, installed to ./auth-src), built as its own
+    # image by install.sh or `veloren-test auth build`: veloren-auth:local belongs to the main
+    # login server and is never rebuilt from here. Separate data. Announced by the test server as
     # https://veloren.wise-dream.site:14110 (certificate of the site, copied by auth-cert-hook.sh).
-    image: veloren-auth:local
+    image: veloren-auth:test
+    pull_policy: never
     container_name: veloren-test-auth
     init: true
     restart: unless-stopped
@@ -17,8 +19,11 @@ services:
     cap_drop: [ALL]
     security_opt:
       - no-new-privileges:true
+    environment:
+      AUTH_MODE: accounts              # own account per player, created from the game
+      AUTH_NEW_ACCOUNTS_PER_IP: "20"   # testers often share one address (default 5 per hour)
     volumes:
-      - ./auth/data:/data              # secrets.json (scrypt hashes only), users.json
+      - ./auth/data:/data              # accounts.json, secrets.json (scrypt hashes only), users.json
       - ./auth/tls:/tls:ro
     ports:
       - "14110:14010/tcp"

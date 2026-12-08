@@ -117,22 +117,27 @@ drivers, libasound2 and libudev).'
 fi
 run_text=${run_text//FILE/$name}
 
-# The login screen opens with the main world in stable builds and with the test world in the
-# others (project.rs: default_preset).
+# The login screen opens with the main world in stable builds and with the test world ("Game
+# server") in the others (project.rs: default_preset). Login: own account per player
+# (docs/design/ACCOUNTS.md); the main login server switches to accounts at the 0.2.0 release.
+account_text='В первый раз выберите «Новый игрок», придумайте имя (3–32 символа: латиница, цифры,
+_ и -) и пароль (не короче 8 знаков) и нажмите «Создать и играть». В следующий раз — «Вход».
+Восстановить пароль нельзя: сохраните его. Учётная запись на veloren.net не нужна.'
+account_text_en='The first time choose "New player", pick a name (3-32 characters: Latin letters, digits,
+_ and -) and a password (8+ characters), then "Create and play"; later use "Log in". A lost
+password cannot be recovered. Settings and saves live in ./userdata next to the game.'
 if [[ $channel == stable ]]; then
-    login_text='Вход: на экране входа уже выбран основной мир. Введите имя (3–32 символа: латиница,
-цифры, _ и -) и общий пароль сервера, его выдаёт администратор, и нажмите «Играть».
-Учётная запись на veloren.net не нужна.'
-    login_text_en='Log in on the start screen: the main world is selected. Any name and the shared server
-password from the admin, then Play. Settings and saves live in ./userdata next to the game.'
+    login_text="Вход: на экране входа уже выбран основной мир.
+$account_text"
+    login_text_en="Log in on the start screen: the main world is selected.
+$account_text_en"
 else
-    login_text='Вход: это тестовая сборка, на экране входа уже выбран тестовый мир. В нём первыми
-пробуют новые версии, пароль для тестеров выдаёт администратор. Основной мир — «Сменить ›»
-над формой. Введите имя (3–32 символа: латиница, цифры, _ и -) и пароль, нажмите «Играть».
-Учётная запись на veloren.net не нужна.'
-    login_text_en='Log in on the start screen: this test build has the test world selected ("Change"
-switches to the main world). Any name and the server password from the admin, then Play.
-Settings and saves live in ./userdata next to the game.'
+    login_text="Вход: это тестовая сборка, на экране входа уже выбран игровой сервер, где первыми
+выходят новые версии. Основной мир — «Сменить ›» над формой.
+$account_text"
+    login_text_en="Log in on the start screen: this test build has the game server for new versions
+selected (\"Change\" switches to the main world).
+$account_text_en"
 fi
 
 cat >"$stage/README.txt" <<EOF
