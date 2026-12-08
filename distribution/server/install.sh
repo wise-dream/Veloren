@@ -113,7 +113,7 @@ if [[ ${TEST_SERVER:-1} == 1 ]]; then
         python3 - "$P/server/server_config/settings.ron" "$T/userdata/server/server_config/settings.ron" <<'PY'
 import re, sys
 s = open(sys.argv[1]).read()
-s = re.sub(r'server_name: "[^"]*"', 'server_name: "Veldria"', s)
+s = re.sub(r'server_name: "[^"]*"', 'server_name: "Veldria · Тест"', s)
 s = re.sub(r'max_players: \d+', 'max_players: 10', s)
 # Own login server of the test world (service `auth` in test-server/compose.yaml)
 s = re.sub(r'auth_server_address: [^\n]*', 'auth_server_address: Some("https://veloren.wise-dream.site:14110"),', s)
