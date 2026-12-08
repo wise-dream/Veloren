@@ -32,8 +32,8 @@ pub const MAIN: ServerPreset = ServerPreset {
     id: "main",
     address: "95.216.13.167",
     status_url: "https://veloren.wise-dream.site/status.json",
-    // The address on the project domain is prepared for the move of the login server
-    // (docs/design/UI_ROADMAP.md, "Login server address"): 0.1.0 clients only know the first one.
+    // Both names of the main login server are trusted, so the server can move to the project
+    // domain independently of the client (docs/design/LOGIN_SCREEN.md, "Перенос сервера входа").
     auth_servers: &[
         "https://95-216-13-167.sslip.io:14010",
         "https://veloren.wise-dream.site:14010",

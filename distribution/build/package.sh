@@ -99,7 +99,7 @@ with open(sys.argv[1], "w") as f:
 EOF
 
 if [[ $os == windows ]]; then
-    run_text='Запуск: распакуйте архив в отдельную папку (например, C:\Games\WiseDream) и запустите
+    run_text='Запуск: распакуйте архив в отдельную папку (например, C:\Games\Veldria) и запустите
 veloren-voxygen.exe. При первом запуске Windows SmartScreen может показать предупреждение
 «Система Windows защитила ваш компьютер»: сборка не подписана сертификатом. Нажмите
 «Подробнее» → «Выполнить в любом случае».'
@@ -117,6 +117,24 @@ drivers, libasound2 and libudev).'
 fi
 run_text=${run_text//FILE/$name}
 
+# The login screen opens with the main world in stable builds and with the test world in the
+# others (project.rs: default_preset).
+if [[ $channel == stable ]]; then
+    login_text='Вход: на экране входа уже выбран основной мир. Введите имя (3–32 символа: латиница,
+цифры, _ и -) и общий пароль сервера, его выдаёт администратор, и нажмите «Играть».
+Учётная запись на veloren.net не нужна.'
+    login_text_en='Log in on the start screen: the main world is selected. Any name and the shared server
+password from the admin, then Play. Settings and saves live in ./userdata next to the game.'
+else
+    login_text='Вход: это тестовая сборка, на экране входа уже выбран тестовый мир. В нём первыми
+пробуют новые версии, пароль для тестеров выдаёт администратор. Основной мир — «Сменить ›»
+над формой. Введите имя (3–32 символа: латиница, цифры, _ и -) и пароль, нажмите «Играть».
+Учётная запись на veloren.net не нужна.'
+    login_text_en='Log in on the start screen: this test build has the test world selected ("Change"
+switches to the main world). Any name and the server password from the admin, then Play.
+Settings and saves live in ./userdata next to the game.'
+fi
+
 cat >"$stage/README.txt" <<EOF
 $PROJECT_NAME $version ($channel) — $PLATFORM
 Неофициальная сборка Veloren, изменённая версия. Не связана с командой Veloren.
@@ -127,10 +145,7 @@ Unofficial, modified build of Veloren. Not affiliated with the Veloren project.
 
 $run_text
 
-Подключение к серверу: в главном меню нажмите «Мультиплеер» (Multiplayer); адрес нашего сервера
-(95.216.13.167) уже подставлен, его сервер авторизации https://95-216-13-167.sslip.io:14010
-уже отмечен как доверенный. Логин: любое имя (3–32 символа: латиница, цифры, _ и -) и общий
-пароль сервера, который выдаёт администратор. Учётная запись на veloren.net не нужна.
+$login_text
 Версия игры должна совпадать с версией сервера: обновления — на сайте $SITE_URL/
 
 Настройки, логи и сохранения хранятся в папке userdata рядом с игрой. При обновлении
@@ -138,8 +153,7 @@ $run_text
 Если игра не запускается, обновите драйвер видеокарты; причина ошибки — в userdata/voxygen/logs.
 
 $run_text_en
-Multiplayer: our server address is prefilled and its auth server is trusted; log in with any
-name and the shared server password. Settings and saves live in ./userdata next to the game.
+$login_text_en
 
 Лицензия / license: GNU GPL v3 (LICENSE). Это изменённая версия Veloren (Veloren contributors,
 https://veloren.net), не официальная сборка; изменения форка с датами перечислены в
