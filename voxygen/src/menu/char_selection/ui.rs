@@ -377,7 +377,7 @@ impl Controls {
         let version = format!(
             "{} {}",
             crate::menu::main::project::NAME,
-            *common::util::DISPLAY_VERSION
+            crate::menu::main::project::display_version()
         );
         let server_mismatched_version = (*common::util::GIT_HASH != server_info.git_hash
             || *common::util::GIT_TIMESTAMP != server_info.git_timestamp)
@@ -457,7 +457,7 @@ impl Controls {
                 i18n.get_msg("main-login-server_version"),
                 mismatched_version,
                 i18n.get_msg("main-login-client_version"),
-                *common::util::DISPLAY_VERSION
+                crate::menu::main::project::display_version()
             ))
             .size(self.fonts.cyri.scale(18))
             .color(iced::Color::from_rgb(1.0, 0.0, 0.0))

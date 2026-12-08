@@ -1525,7 +1525,7 @@ impl Hud {
         let version = format!(
             "{} {}",
             crate::menu::main::project::NAME,
-            *common::util::DISPLAY_VERSION
+            crate::menu::main::project::display_version()
         );
         let i18n = &global_state.i18n.read();
 

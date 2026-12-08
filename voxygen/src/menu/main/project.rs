@@ -101,6 +101,17 @@ pub fn client_version() -> String {
     }
 }
 
+/// The version with its build date, for the corner labels, the crash report and
+/// the version messages: "0.1.1 [2026-12-08]", "dev a2f42178 [2026-12-08]".
+/// Upstream's DISPLAY_VERSION shows the raw tag ("wd-v0.1.1"), which players do
+/// not need to see.
+pub fn display_version() -> String {
+    match chrono::DateTime::from_timestamp_secs(*common::util::GIT_TIMESTAMP) {
+        Some(date) => format!("{} [{}]", client_version(), date.format("%F")),
+        None => client_version(),
+    }
+}
+
 /// Short commit hash of this client, as status.json reports the server's
 pub fn client_hash() -> String { format!("{:08x}", *common::util::GIT_HASH) }
 
