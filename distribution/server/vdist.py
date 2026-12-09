@@ -535,18 +535,22 @@ def cmd_list(args):
 
 def probe_server(port=GAME_PORT, auth_health=AUTH_HEALTH):
     st = {"checked_at": now_iso(), "online": False}
-    try:
-        out = subprocess.run([sys.executable, "-I", PROBE, GAME_HOST, str(port), "--json", "--timeout", "8"],
-                             capture_output=True, text=True, timeout=20)
-        if out.returncode == 0:
-            info = json.loads(out.stdout)
-            st.update(online=True, name=info.get("name"), git_hash=info.get("git_hash"),
-                      git_date=info.get("git_date"), network_version=info.get("network_version"),
-                      address=GAME_HOST if port == GAME_PORT else f"{GAME_HOST}:{port}")
-        else:
+    # A second try before "offline": the login screen shows this status to players, and one
+    # handshake that was not answered in time (seen once in hours, under load) is not an outage
+    for attempt in range(2):
+        try:
+            out = subprocess.run([sys.executable, "-I", PROBE, GAME_HOST, str(port), "--json", "--timeout", "8"],
+                                 capture_output=True, text=True, timeout=20)
+            if out.returncode == 0:
+                info = json.loads(out.stdout)
+                st.pop("error", None)
+                st.update(online=True, name=info.get("name"), git_hash=info.get("git_hash"),
+                          git_date=info.get("git_date"), network_version=info.get("network_version"),
+                          address=GAME_HOST if port == GAME_PORT else f"{GAME_HOST}:{port}")
+                break
             st["error"] = (out.stderr or out.stdout).strip()[-200:]
-    except Exception as e:
-        st["error"] = str(e)[:200]
+        except Exception as e:
+            st["error"] = str(e)[:200]
     try:
         with urllib.request.urlopen(auth_health, timeout=5, context=ssl.create_default_context()) as resp:
             st["auth_online"] = resp.status == 200
