@@ -36,15 +36,14 @@ Windows and Linux, and gives every player a personal account.
 ## How a release reaches players
 
 ```mermaid
-flowchart LR
-    tag["tag wd-vX.Y.Z"] --> ci["GitHub Actions<br/>build Linux + Windows<br/>binary and licence checks"]
-    ci --> rel["GitHub Release<br/>draft, verify uploads, publish"]
-    rel -- "polled every 2 min" --> vdist["vdist on the game host<br/>verify again, atomic publish"]
-    vdist --> site["download site"]
-    vdist -- "stable only" --> cd["deploy.sh<br/>backup, swap, protocol check,<br/>rollback on failure"]
-    cd --> server["game server"]
-    cd -- "commit status deploy/server" --> rel
-    server -- "reports the commit" --> vdist
+flowchart TD
+    tag["tag wd-vX.Y.Z"] --> ci["GitHub Actions: build Linux and Windows,<br/>check binaries and licences"]
+    ci --> rel["GitHub Release: draft, verify uploads, publish"]
+    rel -- "polled every 2 min" --> vdist["vdist on the game host:<br/>verify again, atomic publish"]
+    vdist --> site["Download site"]
+    vdist -- "stable releases only" --> cd["deploy.sh: backup, swap, protocol check,<br/>rollback on failure"]
+    cd --> server["Game server"]
+    server -- "reports its commit" --> vdist
 ```
 
 The site advertises a stable release only after the game server reports that it runs that
@@ -93,8 +92,8 @@ Rules for coding agents working in this repository are in [`AGENTS.md`](../AGENT
 
 ## Development
 
-The fork is maintained by [@wise-dream](https://github.com/wise-dream), who also writes it with
-AI coding agents (Claude Code). The maintainer sets the requirements, makes the design and
+The fork is maintained by [@wise-dream](https://github.com/wise-dream) and developed with AI
+coding agents (Claude Code). The maintainer sets the requirements, makes the design and
 release decisions, accepts each release on the test world, and operates the servers.
 
 ## License
