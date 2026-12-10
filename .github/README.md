@@ -23,15 +23,20 @@ Windows and Linux, and gives every player a personal account.
 
 ## What the fork adds
 
-| Component | What it does | Code |
-|---|---|---|
-| Client release pipeline | A `wd-v*` tag builds Linux and native Windows (MSVC, static CRT, no VC++ runtime). Each binary is checked for its dependencies, subsystem and embedded version, a third-party licence file is generated, and the release is created as a draft. It is published only after the uploaded files match the local ones. | [`client-release.yml`](workflows/client-release.yml), [`distribution/build/`](../distribution/build) |
-| Verified publishing on the server | The game host polls GitHub every 2 minutes, downloads new releases and checks them again (size, SHA-256, zip CRC, build info, tag-to-commit). It then publishes them to the download site with an atomic rename. No server credentials are stored in GitHub. | [`vdist.py`](../distribution/server/vdist.py) |
-| Pull-based deploys with rollback | For a new stable release, `deploy.sh` builds or reuses an image of that exact commit and takes a verified backup of player data. It swaps the server and accepts the deploy only when the new server reports the expected commit **over the game protocol**. Otherwise it restores the data and the previous image, and checks those as well. | [`deploy.sh`](../distribution/server/game/deploy.sh), [`rollback-test.sh`](../distribution/server/test-server/rollback-test.sh) |
-| Test world | A separate server, database and login server. They use the same deploy script, so each release candidate is accepted on the test world before the stable tag. | [`test-server/`](../distribution/server/test-server) |
-| Player accounts | A login server that implements Veloren's auth API. It reproduces the client-side password prehash and checks it against vectors from the Rust implementation. Passwords are stored with scrypt and per-entry salts. Attempts are rate-limited per IP, per subnet, per name and globally. | [`authd.py`](../distribution/server/auth/authd.py), [`test_authd.py`](../distribution/server/auth/test_authd.py) |
-| Login screen redesign | A rewrite of the main menu and login flow on a small design system (tokens and about 30 components). It adds server status before login, "New player" registration, errors shown next to the field that caused them, settings before login, and full keyboard navigation. Compare the [before](../docs/design/login/before-menu.jpg) and [after](../docs/design/login/after-home.jpg) screenshots. | [`menu/main/ui/`](../voxygen/src/menu/main/ui), [`ui/ice/design/`](../voxygen/src/ui/ice/design) |
-| Licence compliance | Every archive ships the GPL `LICENSE`, `THIRD-PARTY-LICENSES.txt` and a link to the source of that exact tag. A release fails if a compiled crate has no licence metadata. | [`third_party_licenses.py`](../distribution/build/third_party_licenses.py), [`package.sh`](../distribution/build/package.sh) |
+- **Client release pipeline.** A `wd-v*` tag builds Linux and native Windows (MSVC, static CRT, no VC++ runtime). Each binary is checked for its dependencies, subsystem and embedded version, a third-party licence file is generated, and the release is created as a draft. It is published only after the uploaded files match the local ones.  
+  Code: [`client-release.yml`](workflows/client-release.yml), [`distribution/build/`](../distribution/build)
+- **Verified publishing on the server.** The game host polls GitHub every 2 minutes, downloads new releases and checks them again (size, SHA-256, zip CRC, build info, tag-to-commit). It then publishes them to the download site with an atomic rename. No server credentials are stored in GitHub.  
+  Code: [`vdist.py`](../distribution/server/vdist.py)
+- **Pull-based deploys with rollback.** For a new stable release, `deploy.sh` builds or reuses an image of that exact commit and takes a verified backup of player data. It swaps the server and accepts the deploy only when the new server reports the expected commit **over the game protocol**. Otherwise it restores the data and the previous image, and checks those as well.  
+  Code: [`deploy.sh`](../distribution/server/game/deploy.sh), [`rollback-test.sh`](../distribution/server/test-server/rollback-test.sh)
+- **Test world.** A separate server, database and login server. They use the same deploy script, so each release candidate is accepted on the test world before the stable tag.  
+  Code: [`test-server/`](../distribution/server/test-server)
+- **Player accounts.** A login server that implements Veloren's auth API. It reproduces the client-side password prehash and checks it against vectors from the Rust implementation. Passwords are stored with scrypt and per-entry salts. Attempts are rate-limited per IP, per subnet, per name and globally.  
+  Code: [`authd.py`](../distribution/server/auth/authd.py), [`test_authd.py`](../distribution/server/auth/test_authd.py)
+- **Login screen redesign.** A rewrite of the main menu and login flow on a small design system (tokens and about 30 components). It adds server status before login, "New player" registration, errors shown next to the field that caused them, settings before login, and full keyboard navigation. Compare the [before](../docs/design/login/before-menu.jpg) and [after](../docs/design/login/after-home.jpg) screenshots.  
+  Code: [`menu/main/ui/`](../voxygen/src/menu/main/ui), [`ui/ice/design/`](../voxygen/src/ui/ice/design)
+- **Licence compliance.** Every archive ships the GPL `LICENSE`, `THIRD-PARTY-LICENSES.txt` and a link to the source of that exact tag. A release fails if a compiled crate has no licence metadata.  
+  Code: [`third_party_licenses.py`](../distribution/build/third_party_licenses.py), [`package.sh`](../distribution/build/package.sh)
 
 ## How a release reaches players
 
